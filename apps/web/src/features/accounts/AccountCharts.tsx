@@ -7,13 +7,12 @@ import type { BalanceRow } from "./balanceComposition";
 import { useState } from "react";
 import { BreakdownChart } from "../../components/charts/BreakdownChart";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
-import { colors, distinctCategoryColors, otherColor } from "../../components/charts/chartData";
-import type { AmountPoint } from "../../components/charts/chartData";
+import { investmentHoldings } from "./investmentHoldings";
 import type { AppData } from "../../lib/data";
 export function AccountCharts({ data }: { readonly data: AppData }) {
   const [selected, setSelected] = useState("");
   const pensions = usePensions();
-  const connection = data.connections.find((item) => item.id === selected) ?? data.connections[0];
+  const connection = data.connections.find((item) => item.id === selected);
   let missing = 0;
   const working: BalanceRow[] = data.accounts
     .filter((account) => !account.archived)
@@ -36,37 +35,23 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         },
       ];
     });
-  const holdingColors = distinctCategoryColors(
-    connection?.valuation.positions.map((position) => position.ticker) ?? [],
-  );
-  const holdings: AmountPoint[] = connection
-    ? [
-        ...connection.valuation.positions.map((position) => ({
-          id: position.ticker,
-          name: position.name + " (" + position.ticker + ")",
-          value: position.value,
-          color: holdingColors.get(position.ticker.toLowerCase())!,
-        })),
-        {
-          id: "broker-cash",
-          name: "Uninvested cash",
-          value: connection.valuation.cash,
-          color: colors.cash,
-        },
-      ]
-    : [];
-  // Preserve the account total without pretending an unallocated value is a known holding.
-  if (connection) {
-    const difference =
-      connection.valuation.total - holdings.reduce((sum, row) => sum + row.value, 0);
-    if (difference)
-      holdings.push({
-        id: "difference",
-        name: "Other account value",
-        value: difference,
-        color: otherColor,
-      });
-  }
+  // A connected broker account counts as held from its latest valuation.
+  const active = data.connections.filter((item) => !item.disconnected);
+  const balances: BalanceRow[] = [
+    ...working,
+    ...active.map((item) => ({
+      id: "trading:" + item.id,
+      name: "Trading 212 · " + item.name,
+      value: item.valuation.total,
+      asset: "investments" as const,
+    })),
+  ];
+  const recorded = working.filter((row) => row.asset === "investments");
+  // Every investment by default; one broker account when it is picked.
+  const holdings = connection
+    ? investmentHoldings([connection])
+    : investmentHoldings(active, recorded);
+  const choices = data.connections.length + (recorded.length ? 1 : 0) > 1;
   return (
     // The balances bar reads better wide, so it takes the larger share beside the holdings.
     <Box
@@ -81,7 +66,7 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         action={<PensionSwitch />}
       >
         <BalanceStrip
-          rows={working}
+          rows={balances}
           includePensions={pensions.include}
           empty="Enter account balances to compare them here."
         />
@@ -96,17 +81,19 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         subtitle={
           connection
             ? "Valued " + new Date(connection.valuation.fetchedAt).toLocaleString("en-GB")
-            : "Trading 212 account allocation"
+            : "Across every investment account"
         }
         action={
-          data.connections.length > 1 ? (
+          choices ? (
             <TextField
               size="small"
               select
               label="Account"
-              value={connection?.id ?? ""}
+              value={connection?.id ?? "all"}
               onChange={(event) => setSelected(event.target.value)}
+              sx={{ minWidth: 150 }}
             >
+              <MenuItem value="all">All investments</MenuItem>
               {data.connections.map((item) => (
                 <MenuItem key={item.id} value={item.id}>
                   {item.name}
@@ -122,7 +109,7 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
           empty={
             connection
               ? "No holdings or cash in this account."
-              : "Connect Trading 212 to see holdings allocation."
+              : "Connect Trading 212 or add an investment account to see how it is split."
           }
         />
       </ChartFrame>

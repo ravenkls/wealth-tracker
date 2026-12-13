@@ -50,12 +50,20 @@ it("drops sandbox and excluded rows and converts amounts to signed hundredths", 
       currency: "GBP",
       categoryId: "food",
       category: "Food",
+      countsAs: "spending",
       merchant: "Shop",
       description: "CARD PAYMENT",
       account: "Current",
     },
     expect.objectContaining({ amount: 500, categoryId: null, category: null }),
     expect.objectContaining({ amount: -112.3, currency: "KWD" }),
+  ]);
+});
+it("carries what the category counts as, defaulting to spending", () => {
+  const saved = { ...row("-300.00"), countsAs: "saving" as const };
+  expect(ledgerEntries([saved, row("-2.00")]).map((entry) => entry.countsAs)).toEqual([
+    "saving",
+    "spending",
   ]);
 });
 it("falls back to counterparty and keeps unknown merchants visible", () => {

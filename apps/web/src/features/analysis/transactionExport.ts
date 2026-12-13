@@ -32,6 +32,7 @@ const columns = [
   "Category",
   "Account",
   "Excluded",
+  "Counts as",
 ];
 
 export function transactionsCsv(rows: readonly TransactionRow[]) {
@@ -47,6 +48,7 @@ export function transactionsCsv(rows: readonly TransactionRow[]) {
         cell(row.customCategory ?? ""),
         cell(row.sandbox ? `${row.accountName} (sandbox)` : row.accountName),
         row.excluded ? "yes" : "no",
+        row.countsAs,
       ].join(","),
     );
   return [columns.join(","), ...lines].join("\r\n") + "\r\n";

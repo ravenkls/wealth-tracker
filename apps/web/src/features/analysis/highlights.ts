@@ -65,6 +65,23 @@ export function highlights(
       detail: `${money(current.moneyIn)} in, ${money(current.moneyOut)} out.`,
     });
   }
+  const { saved } = analysis;
+  if (saved.amount > 0)
+    items.push({
+      id: "saved",
+      tone: "good",
+      title: `${money(saved.amount)} saved or invested this month`,
+      detail: `${saved.categories.map((category) => category.name).join(", ")}${
+        saved.comparison ? `, vs ${money(saved.comparison)} ${versus}` : ""
+      }. Not counted as spending.`,
+    });
+  else if (saved.amount < 0)
+    items.push({
+      id: "saved",
+      tone: "neutral",
+      title: `${money(-saved.amount)} taken out of savings this month`,
+      detail: "More came back from your saving categories than went in.",
+    });
   const month = analysis.window.month;
   for (const payment of recurring) {
     if (payment.direction !== "out") continue;

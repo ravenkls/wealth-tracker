@@ -56,9 +56,9 @@ function Key({ colour, dashed, label }: { colour: string; dashed?: boolean; labe
   );
 }
 
-// Money out so far against where a typical month would be by today.
+// Spending so far against where a typical month would be by today.
 export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
-  const { current, comparison, partial, elapsed, baselineAverage, days } = analysis;
+  const { current, comparison, partial, elapsed, baselineAverage, days, saved } = analysis;
   const difference = comparison ? change(current.moneyOut, comparison.moneyOut) : null;
   const projected =
     partial && comparison && baselineAverage
@@ -67,7 +67,7 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
   const today = days[elapsed - 1];
   return (
     <Widget title="Spending pace" to="/analysis" action="Analysis">
-      <Figure value={formatPounds(current.moneyOut)} unit="out so far" />
+      <Figure value={formatPounds(current.moneyOut)} unit="spent so far" />
       <Box sx={{ mt: 0.5, minHeight: 20 }}>
         {difference === null ? (
           <Caption>No earlier months to compare with yet</Caption>
@@ -140,6 +140,7 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
         {projected !== null && baselineAverage
           ? `On course for ${formatPounds(projected)} · a usual month is ${formatPounds(baselineAverage.moneyOut)}`
           : `${current.count.toLocaleString()} transactions this month`}
+        {saved.amount > 0 && ` · ${formatPounds(saved.amount)} saved or invested isn’t counted`}
       </Caption>
     </Widget>
   );
@@ -483,7 +484,7 @@ export function LargestPaymentsWidget({
       {!!payments.length && analysis.current.moneyOut > 0 && (
         <Caption sx={{ mt: "auto", pt: 1.5 }}>
           These {payments.length} are {percent(total / analysis.current.moneyOut)} of everything
-          that’s gone out this month
+          you’ve spent this month
         </Caption>
       )}
     </Widget>

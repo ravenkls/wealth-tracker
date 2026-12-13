@@ -29,6 +29,8 @@ export function monthRange(value: string) {
   return { from: `${value}-01`, to: `${value}-${daysInMonth(value)}` };
 }
 export const categoryKey = (entry: LedgerEntry) => entry.categoryId ?? UNCATEGORISED;
+// A ledger page cached before roles existed has none; those entries are spending.
+export const entryRole = (entry: LedgerEntry) => entry.countsAs ?? "spending";
 export const merchantKey = (name: string) => name.trim().toLowerCase();
 const emptyFlow = (): Flow => ({ moneyIn: 0, moneyOut: 0, count: 0 });
 function addFlow(flow: Flow, amount: number) {
@@ -69,13 +71,19 @@ export function buildAnalysis(
   currency: string,
   window: AnalysisWindow,
 ) {
-  const entries = allEntries.filter(
+  const inScope = allEntries.filter(
     (entry) => entry.currency === currency && entry.date <= window.asOf,
   );
+  // Spending figures only ever see spending. Money saved or invested is totalled on its own,
+  // and ignored transfers take no part in anything.
+  const entries = inScope.filter((entry) => entryRole(entry) === "spending");
+  const saving = inScope.filter((entry) => entryRole(entry) === "saving");
+  const ignored = inScope.filter((entry) => entryRole(entry) === "ignored");
   const names = new Map<string, string>([[UNCATEGORISED, "Uncategorised"]]);
+  for (const entry of inScope)
+    if (entry.categoryId && entry.category) names.set(entry.categoryId, entry.category);
   const byMonth = new Map<string, MonthFlow>();
   for (const entry of entries) {
-    if (entry.categoryId && entry.category) names.set(entry.categoryId, entry.category);
     const key = entry.date.slice(0, 7);
     const flow = byMonth.get(key) ?? { month: key, ...emptyFlow(), categories: new Map() };
     byMonth.set(key, flow);
@@ -88,7 +96,7 @@ export function buildAnalysis(
   const monthFlow = (month: string): MonthFlow =>
     byMonth.get(month) ?? { month, ...emptyFlow(), categories: new Map() };
   const months = window.months.map(monthFlow);
-  const firstDate = entries.reduce(
+  const firstDate = inScope.reduce(
     (first, entry) => (entry.date < first ? entry.date : first),
     "9999",
   );
@@ -200,6 +208,22 @@ export function buildAnalysis(
     })
     .sort((a, b) => b.spent - a.spent || b.total - a.total);
 
+  // Net of withdrawals: money paid into saving categories less money taken back out.
+  const savedIn = (month: string, throughDay = 31) =>
+    saving.reduce(
+      (sum, entry) =>
+        entry.date.startsWith(month) && day(entry.date) <= throughDay ? sum - entry.amount : sum,
+      0,
+    );
+  const savedNow = saving.filter((entry) => entry.date.startsWith(window.month));
+  const savedByCategory = new Map<string, number>();
+  for (const entry of savedNow)
+    savedByCategory.set(
+      categoryKey(entry),
+      (savedByCategory.get(categoryKey(entry)) ?? 0) - entry.amount,
+    );
+  const ignoredNow = ignored.filter((entry) => entry.date.startsWith(window.month));
+
   const windowStart = `${window.months[0]}-01`;
   const windowEntries = entries.filter((entry) => entry.date >= windowStart);
   return {
@@ -208,8 +232,28 @@ export function buildAnalysis(
     entries: windowEntries,
     history: entries,
     monthEntries: inMonth,
+    // Every transaction in the window, whatever its category counts as.
+    everything: inScope.filter((entry) => entry.date >= windowStart),
+    saved: {
+      // Whether any category has ever been used for saving; otherwise there is nothing to show.
+      tracked: saving.length > 0,
+      amount: savedIn(window.month),
+      // Like spending, a part-finished month compares against the same day of earlier months.
+      comparison: baselineMonths.length
+        ? average(baselineMonths.map((flow) => savedIn(flow.month, partial ? elapsed : undefined)))
+        : null,
+      entries: savedNow,
+      categories: [...savedByCategory]
+        .map(([id, amount]) => ({ id, name: names.get(id) ?? "Unknown category", amount }))
+        .sort((a, b) => b.amount - a.amount),
+    },
+    ignored: {
+      count: ignoredNow.length,
+      total: ignoredNow.reduce((sum, entry) => sum + Math.abs(entry.amount), 0),
+    },
     months: months.map((flow) => ({
       ...flow,
+      saved: savedIn(flow.month),
       covered: covered(flow.month),
       averaged: averaged(flow.month),
     })),

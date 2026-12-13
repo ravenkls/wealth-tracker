@@ -69,3 +69,9 @@ Overview is now a glanceable dashboard rather than a second copy of the Accounts
 The per-account list, monthly budget figures and reserve coverage chart were removed from Overview because Accounts and Budget already hold them. The savings-between-readings and savings-rate charts moved to History. The development sample dashboard still renders the original mockup.
 
 Verified with `pnpm check` and browser screenshots against mocked API responses at desktop, laptop and mobile widths in both themes, including no bank connection, an unrecorded month, a slow ledger and an empty ledger. Not checked against a live account in the browser.
+
+## Category roles
+
+Categories can be marked as spending, saving & investing, or ignored from the category editor on Analysis. The role is saved with the category list, returned on every ledger and transaction row, and applied in the shared analysis model, so Analysis, the Overview dashboard, budget tracking and the live budget all agree. Analysis shows a "Saved & invested" figure and states what was left out of spending; transaction rows and the CSV export show the role. A save that omits the role keeps the existing one. See [calculation rules](calculation-rules.md).
+
+Verified with `pnpm check`, the DynamoDB integration suite against DynamoDB Local, and browser screenshots against mocked API responses. Not checked against a live account in the browser. Regular payments into saving or ignored categories no longer appear under Recurring or "Coming up", because those views total spending.

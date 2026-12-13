@@ -3,6 +3,7 @@ import { merchantName, ruleId, ruleInput, ruleMatcher, type TransactionRule } fr
 import type { TransactionRange } from "../storage/endute-transactions";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { categoryRole, categoryRoles } from "@wealth/domain";
 import {
   GeminiError,
   type CategorisationProvider,
@@ -23,6 +24,8 @@ export const categoriesInput = z
           id: z.uuid(),
           name: z.string().trim().min(1).max(80),
           budgetCategory: z.string().trim().max(80).nullable().default(null),
+          // Left out, a category keeps the role it already has, so older clients can't reset it.
+          countsAs: z.enum(categoryRoles).optional(),
         }),
       )
       .max(50),
@@ -65,10 +68,11 @@ export class CategorisationService {
     );
     return {
       ...config,
-      categories: config.categories.map(({ id, name, budgetCategory }) => ({
-        id,
-        name,
-        budgetCategory: budgetCategory ?? null,
+      categories: config.categories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        budgetCategory: category.budgetCategory ?? null,
+        countsAs: categoryRole(category),
       })),
       configured: this.configured,
       queued: pending.items.filter((i) => !processing.has(i.id)).length,
@@ -84,12 +88,16 @@ export class CategorisationService {
   async save(owner: string, input: z.input<typeof categoriesInput>) {
     await this.requireConnection(owner);
     const parsed = categoriesInput.parse(input);
-    const first = (await this.store.categorisation.config(owner)).version === 0;
+    const current = await this.store.categorisation.config(owner);
+    const roles = new Map(current.categories.map((c) => [c.id, categoryRole(c)]));
     return this.store.categorisation.save(
       owner,
-      parsed.categories,
+      parsed.categories.map(({ countsAs, ...category }) => {
+        const role = countsAs ?? roles.get(category.id) ?? "spending";
+        return role === "spending" ? category : { ...category, countsAs: role };
+      }),
       parsed.expectedVersion,
-      parsed.recategorise || (first && !!parsed.categories.length),
+      parsed.recategorise || (current.version === 0 && !!parsed.categories.length),
     );
   }
   async recategorise(owner: string, expectedVersion: number) {
@@ -151,6 +159,7 @@ export class CategorisationService {
           merchant: merchantName(row),
           excluded: identity?.excluded ?? rule?.action.type === "exclude",
           customCategory: category?.name ?? null,
+          countsAs: category ? categoryRole(category) : ("spending" as const),
           classification: result
             ? { ...result, categoryId: category?.id ?? null }
             : ruled

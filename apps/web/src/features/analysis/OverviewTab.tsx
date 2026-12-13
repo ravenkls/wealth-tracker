@@ -43,7 +43,7 @@ export function OverviewTab({
   readonly onMerchant: (name: string) => void;
   readonly budget: ReactNode;
 }) {
-  const { current, comparison, partial, elapsed, baselineAverage } = analysis;
+  const { current, comparison, partial, elapsed, baselineAverage, saved, ignored } = analysis;
   const versus = partial ? `vs typical by day ${elapsed}` : "vs 3-month avg";
   const covered = analysis.months.map((month) => (month.covered ? month : null));
   const rate = (flow: { moneyIn: number; moneyOut: number }) =>
@@ -67,15 +67,15 @@ export function OverviewTab({
             display: "grid",
             gridTemplateColumns: {
               xs: "repeat(2,minmax(0,1fr))",
-              md: "repeat(3,minmax(0,1fr))",
-              xl: "repeat(6,minmax(0,1fr))",
+              md: `repeat(${saved.tracked ? 4 : 3},minmax(0,1fr))`,
+              xl: `repeat(${saved.tracked ? 7 : 6},minmax(0,1fr))`,
             },
             "& > *": { borderColor: "divider" },
           }}
         >
           <StatTile
             label="Money out"
-            explanation="All outgoing transactions, including transfers you haven't excluded."
+            explanation="Outgoing transactions in spending categories. Saving, investing and ignored categories are left out."
             value={money(current.moneyOut)}
             trend={covered.map((month) => month?.moneyOut ?? null)}
             footer={
@@ -87,7 +87,7 @@ export function OverviewTab({
           />
           <StatTile
             label="Money in"
-            explanation="All incoming transactions, including refunds and transfers."
+            explanation="Incoming transactions, including refunds. Money coming back from saving or ignored categories is left out."
             value={money(current.moneyIn)}
             colour="success.main"
             trend={covered.map((month) => month?.moneyIn ?? null)}
@@ -119,7 +119,7 @@ export function OverviewTab({
           />
           <StatTile
             label="Savings rate"
-            explanation="Share of money in that wasn't spent. Transfers between your own accounts count on both sides."
+            explanation="Share of money in that wasn't spent. Money you saved or invested counts as kept, not spent."
             value={currentRate === null ? "—" : `${Math.round(currentRate * 100)}%`}
             trend={rates}
             footer={
@@ -128,6 +128,28 @@ export function OverviewTab({
               )
             }
           />
+          {saved.tracked && (
+            <StatTile
+              label="Saved & invested"
+              explanation="Money paid into categories that count as saving and investing, less anything taken back out. It is never counted as spending."
+              value={money(saved.amount)}
+              colour={saved.amount < 0 ? "error.main" : "success.main"}
+              trend={covered.map((month) => month?.saved ?? null)}
+              footer={
+                saved.comparison ? (
+                  <Delta
+                    higherIsBetter
+                    value={change(saved.amount, saved.comparison)}
+                    suffix={versus}
+                  />
+                ) : (
+                  <Muted>
+                    {saved.comparison === null ? "No comparison yet" : "Usually nothing by now"}
+                  </Muted>
+                )
+              }
+            />
+          )}
           {projected !== null ? (
             <StatTile
               label="Projected spend"
@@ -157,6 +179,29 @@ export function OverviewTab({
             }
           />
         </Box>
+        {(saved.tracked || ignored.count > 0) && (
+          <Typography
+            color="text.secondary"
+            sx={{
+              fontSize: 12,
+              px: { xs: 2, sm: 2.5 },
+              py: 1.25,
+              borderTop: 1,
+              borderColor: "divider",
+            }}
+          >
+            Left out of spending this month:{" "}
+            {[
+              ...saved.categories.map((category) => `${category.name} ${money(category.amount)}`),
+              ...(ignored.count
+                ? [
+                    `${ignored.count} ignored ${ignored.count === 1 ? "transaction" : "transactions"} (${money(ignored.total)})`,
+                  ]
+                : []),
+            ].join(" · ") || "nothing yet"}
+            . Change what counts under Categories.
+          </Typography>
+        )}
       </Paper>
 
       {!!highlights.length && (

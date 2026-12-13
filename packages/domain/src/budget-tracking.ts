@@ -1,4 +1,4 @@
-import { canonicalCategory } from "./categories";
+import { canonicalCategory, categoryRole, type CategoryRole } from "./categories";
 import { pence, type Pence } from "./money";
 import type { Month } from "./month";
 import type { BudgetPlan } from "./models";
@@ -39,7 +39,7 @@ export function monthlyBudgets(plan: Pick<BudgetPlan, "expenses">) {
 }
 export function trackBudget(input: {
   plan: BudgetPlan;
-  links: readonly { id: string; budgetCategory?: string | null }[];
+  links: readonly { id: string; budgetCategory?: string | null; countsAs?: CategoryRole }[];
   month: Month;
   today: string;
   spend: ReadonlyMap<string, number>;
@@ -47,7 +47,12 @@ export function trackBudget(input: {
   const budgets = monthlyBudgets(input.plan);
   const names = [...budgets.keys()];
   const linked = new Map<string, string[]>();
+  // Saving and ignored categories are never spending, whatever they are linked to.
+  const uncounted = new Set(
+    input.links.filter((link) => categoryRole(link) !== "spending").map((link) => link.id),
+  );
   for (const link of input.links) {
+    if (uncounted.has(link.id)) continue;
     const name = canonicalCategory(link.budgetCategory, names);
     if (name && budgets.has(name)) linked.set(name, [...(linked.get(name) ?? []), link.id]);
   }
@@ -80,7 +85,10 @@ export function trackBudget(input: {
     tracked: tracked.length,
     unbudgeted: pence(
       Math.round(
-        [...input.spend].reduce((sum, [id, value]) => sum + (linkedIds.has(id) ? 0 : value), 0),
+        [...input.spend].reduce(
+          (sum, [id, value]) => sum + (linkedIds.has(id) || uncounted.has(id) ? 0 : value),
+          0,
+        ),
       ),
     ),
   };
@@ -105,9 +113,16 @@ export interface LiveBudget extends LiveBudgetTotals {
 // Excluding a budget category drops its budget and linked spending; unlinked categories drop spending.
 export function liveBudget(input: {
   plan: BudgetPlan;
-  categories: readonly { id: string; name: string; budgetCategory?: string | null }[];
+  categories: readonly {
+    id: string;
+    name: string;
+    budgetCategory?: string | null;
+    countsAs?: CategoryRole;
+  }[];
   spend: ReadonlyMap<string, number>;
 }): LiveBudget {
+  // Saving and ignored categories have no rows and their transactions count nowhere.
+  const categories = input.categories.filter((category) => categoryRole(category) === "spending");
   const budgets = monthlyBudgets(input.plan);
   const names = [...budgets.keys()];
   const excludedBudgets = new Set(
@@ -116,7 +131,7 @@ export function liveBudget(input: {
   const excludedIds = new Set(input.plan.liveBudgetExcludedCategoryIds ?? []);
   const spentOf = (ids: readonly string[]) =>
     pence(Math.round(ids.reduce((sum, id) => sum + (input.spend.get(id) ?? 0), 0)));
-  const linkOf = (category: (typeof input.categories)[number]) => {
+  const linkOf = (category: (typeof categories)[number]) => {
     const name = canonicalCategory(category.budgetCategory, names);
     return name && budgets.has(name) ? name : null;
   };
@@ -124,10 +139,10 @@ export function liveBudget(input: {
     id: name,
     name,
     budget: pence(budgets.get(name)!),
-    spent: spentOf(input.categories.filter((c) => linkOf(c) === name).map((c) => c.id)),
+    spent: spentOf(categories.filter((c) => linkOf(c) === name).map((c) => c.id)),
     counted: !excludedBudgets.has(name),
   }));
-  const spendingRows = input.categories
+  const spendingRows = categories
     .filter((category) => !linkOf(category))
     .map((category): LiveBudgetRow => ({
       id: category.id,

@@ -376,6 +376,7 @@ export function createRouter(d: ApiDependencies) {
                       ...row,
                       excluded: false,
                       customCategory: null,
+                      countsAs: "spending" as const,
                       classification: null,
                       merchant: merchantName(row),
                       rule: null,
@@ -386,7 +387,7 @@ export function createRouter(d: ApiDependencies) {
         ),
       list: protectedProcedure
         .meta({
-          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs an Endute bank connection.",
+          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, countsAs (spending, saving or ignored, taken from its category: only spending counts towards spending and budget figures), whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs an Endute bank connection.",
         })
         .input(transactionListInput)
         .query(({ ctx, input }) =>
@@ -409,6 +410,7 @@ export function createRouter(d: ApiDependencies) {
                 account: row.accountName,
                 categoryId: row.classification?.categoryId ?? null,
                 category: row.customCategory,
+                countsAs: row.countsAs,
                 categorisationStatus: row.categorisationStatus,
                 classificationVersion: row.classification?.version ?? 0,
                 excluded: row.excluded,
@@ -444,12 +446,12 @@ export function createRouter(d: ApiDependencies) {
     categories: router({
       status: protectedProcedure
         .meta({
-          mcp: "The user's transaction categories (id, name, linked budget category) with their version, and the state of automatic categorisation. Needs an Endute bank connection.",
+          mcp: "The user's transaction categories (id, name, linked budget category, and countsAs: spending, saving for money put away or invested, or ignored for transfers between own accounts) with their version, and the state of automatic categorisation. Needs an Endute bank connection.",
         })
         .query(({ ctx }) => run(() => categorisation().status(ctx.user.userId))),
       save: protectedProcedure
         .meta({
-          mcp: "Replace the whole list of transaction categories. Send every category to keep (existing ids unchanged, new ones with a new UUID); a category left out is deleted. expectedVersion is the version from categories_status. recategorise true re-runs automatic categorisation of all transactions, which takes a while and uses the AI quota, so only set it when the user asks.",
+          mcp: "Replace the whole list of transaction categories. Send every category to keep (existing ids unchanged, new ones with a new UUID); a category left out is deleted. countsAs sets how a category's transactions are treated: spending (the default for a new category), saving (left out of spending and budgets but counted as saved) or ignored (left out of everything); leave it out to keep a category's current value. expectedVersion is the version from categories_status. recategorise true re-runs automatic categorisation of all transactions, which takes a while and uses the AI quota, so only set it when the user asks.",
         })
         .input(categoriesInput)
         .mutation(({ ctx, input }) => run(() => categorisation().save(ctx.user.userId, input))),

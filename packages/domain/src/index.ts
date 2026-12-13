@@ -65,7 +65,15 @@ export { inferSavings } from "./savings";
 export type { SavingsMetrics, SavingsResult } from "./savings";
 export { projectSavings } from "./projections";
 
-export { canonicalCategory, normalizeBudgetCategories } from "./categories";
+export {
+  canonicalCategory,
+  normalizeBudgetCategories,
+  categoryRoles,
+  categoryRoleLabels,
+  categoryRole,
+  spendingCategories,
+} from "./categories";
+export type { CategoryRole } from "./categories";
 
 export { readingAt, savingsConnectionIds } from "./snapshot-reading";
 export { budgetFlow } from "./budget-flow";

@@ -49,6 +49,7 @@ export function TransactionsTab({
     version: row.classification?.version ?? 0,
     status: row.categorisationStatus,
     excluded: row.excluded,
+    countsAs: row.countsAs,
   }));
   return (
     <Paper
@@ -67,8 +68,9 @@ export function TransactionsTab({
             Transactions
           </Typography>
           <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5 }}>
-            Change a category, exclude a transfer or create a rule from any row. Excluded
-            transactions are left out of every chart and total.
+            Change a category, exclude a payment or create a rule from any row. Excluded
+            transactions are left out of every chart and total. Saved and ignored ones follow what
+            their category counts as.
           </Typography>
         </Box>
         <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>

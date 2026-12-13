@@ -1,10 +1,13 @@
 import { z } from "zod";
+import type { CategoryRole } from "@wealth/domain";
 import type { StoredEnduteTransaction } from "../storage/endute-transactions";
 
 export interface PurchaseCategory {
   id: string;
   name: string;
   budgetCategory?: string | null;
+  // Absent means "spending".
+  countsAs?: CategoryRole;
 }
 export interface ClassificationInput {
   key: string;

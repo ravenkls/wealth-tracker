@@ -12,6 +12,7 @@ const row = (patch: Partial<TransactionRow>) =>
     accountName: "Current",
     sandbox: false,
     excluded: false,
+    countsAs: "spending",
     ...patch,
   }) as TransactionRow;
 
@@ -30,12 +31,17 @@ describe("transaction export", () => {
   it("writes dated rows in order with escaping and formula protection", () => {
     const csv = transactionsCsv([
       row({ booking_date: "2026-02-01", merchant: '=HYPERLINK("x")', excluded: true }),
-      row({ description: "Coffee, cake\nand more", customCategory: null, sandbox: true }),
+      row({
+        description: "Coffee, cake\nand more",
+        customCategory: null,
+        sandbox: true,
+        countsAs: "saving",
+      }),
     ]);
     expect(csv.split("\r\n")).toEqual([
-      "Date,Merchant,Description,Amount,Currency,Category,Account,Excluded",
-      '2026-01-02,Tesco,"Coffee, cake\nand more",-12.50,GBP,,Current (sandbox),no',
-      `2026-02-01,"'=HYPERLINK(""x"")",TESCO STORES,-12.50,GBP,Groceries,Current,yes`,
+      "Date,Merchant,Description,Amount,Currency,Category,Account,Excluded,Counts as",
+      '2026-01-02,Tesco,"Coffee, cake\nand more",-12.50,GBP,,Current (sandbox),no,saving',
+      `2026-02-01,"'=HYPERLINK(""x"")",TESCO STORES,-12.50,GBP,Groceries,Current,yes,spending`,
       "",
     ]);
   });

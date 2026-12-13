@@ -192,7 +192,12 @@ export function analysisEntities({ client, table }: Config) {
           version: { type: "number", required: true },
           categories: {
             type: CustomAttributeType<
-              { id: string; name: string; budgetCategory?: string | null }[]
+              {
+                id: string;
+                name: string;
+                budgetCategory?: string | null;
+                countsAs?: "spending" | "saving" | "ignored";
+              }[]
             >("any"),
             required: true,
           },

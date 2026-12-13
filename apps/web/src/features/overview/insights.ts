@@ -173,6 +173,7 @@ const spendingWeights: Record<string, { to: string; bad: number; other: number }
   rise: { to: "/analysis?tab=categories", bad: 70, other: 70 },
   fall: { to: "/analysis?tab=categories", bad: 42, other: 42 },
   rate: { to: "/analysis", bad: 60, other: 48 },
+  saved: { to: "/analysis", bad: 50, other: 50 },
   price: { to: "/analysis?tab=recurring", bad: 66, other: 44 },
   new: { to: "/analysis?tab=recurring", bad: 46, other: 46 },
   "new-merchants": { to: "/analysis?tab=merchants", bad: 22, other: 22 },

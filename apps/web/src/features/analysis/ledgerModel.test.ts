@@ -26,6 +26,7 @@ function entry(date: string, amount: number, patch: Partial<LedgerEntry> = {}): 
     currency: "GBP",
     categoryId: "food",
     category: "Food",
+    countsAs: "spending",
     merchant: "Shop",
     description: "CARD",
     account: "Current",
@@ -97,6 +98,44 @@ describe("buildAnalysis", () => {
     expect(result.categories.find((category) => category.id === "food")?.baseline).toBe(1000);
     expect(result.days[3]).toMatchObject({ cumulativeOut: 1500, typicalOut: 1000 });
     expect(result.days[10]).toMatchObject({ cumulativeOut: null, typicalOut: 1000 });
+  });
+  it("keeps saving and ignored categories out of spending and totals what was set aside", () => {
+    const isa = { categoryId: "isa", category: "Investing", countsAs: "saving" as const };
+    const pots = { categoryId: "pots", category: "Transfers", countsAs: "ignored" as const };
+    const result = buildAnalysis(
+      [
+        entry("2026-08-02", -3000),
+        entry("2026-08-05", -20000, { ...isa, merchant: "Broker" }),
+        entry("2026-09-02", -6000),
+        entry("2026-09-05", -50000, { ...isa, merchant: "Broker" }),
+        entry("2026-09-20", 10000, { ...isa, merchant: "Broker" }),
+        entry("2026-09-10", -80000, pots),
+        entry("2026-09-10", 80000, pots),
+        entry("2026-09-25", 200000, { categoryId: null, category: null }),
+      ],
+      "GBP",
+      window,
+    );
+    // Neither the investment nor the transfer is spending or income.
+    expect(result.current).toMatchObject({ moneyIn: 200000, moneyOut: 6000, count: 2 });
+    expect(result.categories.map((category) => category.id)).toEqual(["food"]);
+    expect(result.merchants.map((merchant) => merchant.name)).toEqual(["Shop"]);
+    expect(result.saved).toMatchObject({
+      tracked: true,
+      amount: 40000,
+      comparison: 20000,
+      categories: [{ id: "isa", name: "Investing", amount: 40000 }],
+    });
+    expect(result.months.map((month) => month.saved).slice(-2)).toEqual([20000, 40000]);
+    expect(result.ignored).toEqual({ count: 2, total: 160000 });
+    // The merchant drawer still needs every transaction.
+    expect(result.everything).toHaveLength(8);
+    expect(result.entries).toHaveLength(3);
+  });
+  it("reports nothing set aside when no category counts as saving", () => {
+    const result = buildAnalysis([entry("2026-09-02", -6000)], "GBP", window);
+    expect(result.saved).toMatchObject({ tracked: false, amount: 0, categories: [] });
+    expect(result.ignored).toEqual({ count: 0, total: 0 });
   });
   it("tracks merchants, flagging first-time merchants in the selected month", () => {
     const result = buildAnalysis(
@@ -207,6 +246,28 @@ describe("highlights", () => {
       "Food is up 100%",
       "You kept 60% of what came in",
     ]);
+  });
+  it("credits money saved or invested instead of counting it as spending", () => {
+    const isa = { categoryId: "isa", category: "Investing", countsAs: "saving" as const };
+    const analysis = buildAnalysis(
+      [
+        entry("2026-08-02", -10000),
+        entry("2026-08-03", -10000, isa),
+        entry("2026-09-02", -10000),
+        entry("2026-09-03", -30000, isa),
+        entry("2026-09-25", 50000, { categoryId: null, category: null }),
+      ],
+      "GBP",
+      analysisWindow("2026-09", 3, "2026-10-04"),
+    );
+    const items = highlights(analysis, [], [], (value) => `£${value / 100}`);
+    expect(items.map((item) => item.title)).toEqual([
+      "You kept 80% of what came in",
+      "£300 saved or invested this month",
+    ]);
+    expect(items[1]!.detail).toBe(
+      "Investing, vs £100 your 3-month average. Not counted as spending.",
+    );
   });
 });
 

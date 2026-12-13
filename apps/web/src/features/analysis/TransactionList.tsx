@@ -10,8 +10,10 @@ import {
   Menu,
   MenuItem,
   Stack,
+  Tooltip,
   Typography,
 } from "@mui/material";
+import type { CategoryRole } from "@wealth/domain";
 import { Icon } from "../../components/Icon";
 import { chartMoney } from "../../components/charts/ChartFrame";
 import { api } from "../../lib/api";
@@ -19,7 +21,7 @@ import { errorMessage } from "../../lib/data";
 import { useCategories } from "./CategoriesPanel";
 import { CategoryPill } from "./CategoryPill";
 import { formatDate } from "./highlights";
-import type { LedgerEntry, LedgerPage } from "./ledgerModel";
+import { entryRole, type LedgerEntry, type LedgerPage } from "./ledgerModel";
 import { MerchantLink, Muted } from "./parts";
 import { RuleDialog, type RuleTarget } from "./rules";
 
@@ -39,9 +41,11 @@ export interface ManagedTransaction {
   version: number;
   status: string;
   excluded: boolean;
+  countsAs: CategoryRole;
 }
 export const fromLedger = (entry: LedgerEntry): ManagedTransaction => ({
   ...entry,
+  countsAs: entryRole(entry),
   excluded: false,
 });
 
@@ -113,6 +117,7 @@ export function TransactionList({
       ...entry,
       categoryId,
       category: category?.name ?? null,
+      countsAs: category?.countsAs ?? "spending",
       version: entry.version + 1,
       status: "manual",
     }));
@@ -177,6 +182,21 @@ export function TransactionList({
                   <Typography sx={{ fontSize: 11, color: "text.secondary" }}>by rule</Typography>
                 )}
                 {row.excluded && <Chip size="small" variant="outlined" label="Excluded" />}
+                {!row.excluded && row.countsAs !== "spending" && (
+                  <Tooltip
+                    title={
+                      row.countsAs === "saving"
+                        ? "Its category counts as saving and investing, so it’s left out of spending."
+                        : "Its category is ignored, so it’s left out of every figure."
+                    }
+                  >
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={row.countsAs === "saving" ? "Saved" : "Ignored"}
+                    />
+                  </Tooltip>
+                )}
                 <Typography
                   noWrap
                   color="text.secondary"

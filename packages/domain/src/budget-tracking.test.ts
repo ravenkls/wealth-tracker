@@ -111,6 +111,35 @@ it("totals the live budget without excluded budget or unlinked categories", () =
     ["fun", 700, true],
   ]);
 });
+it("leaves saving and ignored categories out of budgets, even when linked", () => {
+  const categories = [
+    { id: "groceries", name: "Groceries", budgetCategory: "Food" },
+    { id: "isa", name: "Investing", budgetCategory: "Food", countsAs: "saving" as const },
+    { id: "pots", name: "Transfers", budgetCategory: null, countsAs: "ignored" as const },
+    { id: "fun", name: "Fun", budgetCategory: null },
+  ];
+  const spend = new Map([
+    ["groceries", 12000],
+    ["isa", 50000],
+    ["pots", 80000],
+    ["fun", 700],
+  ]);
+  const tracking = trackBudget({
+    plan,
+    links: categories,
+    month: month("2026-09"),
+    today: "2026-09-30",
+    spend,
+  });
+  expect(tracking.categories.find((category) => category.name === "Food")).toMatchObject({
+    analysisCategoryIds: ["groceries"],
+    spent: 12000,
+  });
+  expect(tracking.unbudgeted).toBe(700);
+  const live = liveBudget({ plan, categories, spend });
+  expect(live).toMatchObject({ spent: 12700, other: 0 });
+  expect(live.spendingRows.map((row) => row.id)).toEqual(["fun"]);
+});
 it("accrues the live budget and resumes once a deficit is caught up or the month ends", () => {
   const totals = { budget: pence(1000), spent: pence(300) };
   expect(liveBudgetAt(totals, 0, 100, 50)).toEqual({ available: 200, resumesAt: null });

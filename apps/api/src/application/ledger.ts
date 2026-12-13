@@ -1,10 +1,12 @@
 import Decimal from "decimal.js";
+import type { CategoryRole } from "@wealth/domain";
 import type { StoredEnduteTransaction } from "../storage/endute-transactions";
 import { merchantName } from "./rules";
 
 type LedgerSource = StoredEnduteTransaction & {
   excluded: boolean;
   customCategory: string | null;
+  countsAs?: CategoryRole;
   classification: { categoryId: string | null; version: number } | null;
   categorisationStatus: string;
 };
@@ -19,6 +21,8 @@ export interface LedgerEntry {
   currency: string;
   categoryId: string | null;
   category: string | null;
+  // How the entry's category treats it; uncategorised entries are spending.
+  countsAs: CategoryRole;
   merchant: string;
   description: string;
   account: string;
@@ -40,6 +44,7 @@ export function ledgerEntries(rows: readonly LedgerSource[]): LedgerEntry[] {
         currency: row.currency,
         categoryId: row.classification?.categoryId ?? null,
         category: row.customCategory,
+        countsAs: row.countsAs ?? "spending",
         merchant: merchantName(row),
         description: row.description,
         account: row.accountName,

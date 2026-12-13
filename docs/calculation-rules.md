@@ -94,3 +94,15 @@ The model uses nominal GBP, no cash interest, no separate fees/tax/inflation adj
 Planned savings may target any active user-owned cash, debt, investment or pension account, or a connected Trading 212 account. Expenses remain restricted to cash/debt destinations. Existing archived/disconnected references may be retained while the user repairs them, but cannot be selected for new lines. Funding charts include pension and investment destinations.
 
 These allocations are funded from the budget's take-home income. Monthly pension allocations (including monthly provisions for annual contributions) reduce cash and pension-excluded forecast growth. They are excluded from the planned savings-rate numerator, consistent with the existing pension-excluded savings-rate policy; payroll pension deductions should not also be entered here. Investment allocations leave cash, receive future simulated market returns after month-end contribution, and count as planned saving. Fixed allocations still occur in deficit scenarios, drawing down cash. Current account types resolve destination classification, with saved snapshot metadata as a fallback. Actual snapshots and historical savings metrics are unchanged.
+
+## Category roles in spending analysis
+
+Each transaction category counts as **spending** (the default), **saving & investing** or **ignored**, and every transaction takes the role of its category. Uncategorised transactions are spending.
+
+- Spending figures use spending transactions only: money in and out, pace, category and merchant totals, patterns, unusual payments, detected regular payments, budget tracking and the live budget.
+- Saving & investing is totalled separately as money paid in less money taken back out. It is never spending or income, so the savings rate treats it as money kept.
+- Ignored transactions, such as transfers between the user's own accounts, appear in the transaction list and export but in no total.
+- A saving or ignored category takes no part in budgets even if it is still linked to a budget category.
+- Excluding a single transaction or merchant by rule is separate and still removes it from everything.
+
+The role is stored per category, so changing it applies to the whole imported history at once. It does not affect net worth, recorded snapshots or the reading-based savings estimates, which never use categories.

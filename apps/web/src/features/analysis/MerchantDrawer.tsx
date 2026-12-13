@@ -4,7 +4,7 @@ import { shortMonth } from "../../components/charts/chartData";
 import { Icon } from "../../components/Icon";
 import { categoryColour } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
-import { merchantKey, type Analysis } from "./ledgerModel";
+import { entryRole, merchantKey, type Analysis } from "./ledgerModel";
 import type { RecurringPayment } from "./recurring";
 import { formatDate } from "./highlights";
 import { Muted } from "./parts";
@@ -25,11 +25,11 @@ export function MerchantDrawer({
 }) {
   const key = name ? merchantKey(name) : null;
   const merchant = analysis.merchants.find((item) => item.key === key);
-  const entries = analysis.entries
+  const entries = analysis.everything
     .filter((entry) => merchantKey(entry.merchant) === key)
     .sort((a, b) => b.date.localeCompare(a.date));
   const refunds = entries
-    .filter((entry) => entry.amount > 0)
+    .filter((entry) => entry.amount > 0 && entryRole(entry) === "spending")
     .reduce((sum, entry) => sum + entry.amount, 0);
   const regular = recurring.filter((payment) => merchantKey(payment.merchant) === key);
   return (
@@ -66,7 +66,11 @@ export function MerchantDrawer({
           </IconButton>
         </Stack>
         {!merchant ? (
-          <Muted>No outgoing payments to this merchant in the selected range.</Muted>
+          <Muted>
+            {entries.some((entry) => entry.amount < 0)
+              ? "Payments to this merchant are in a saving or ignored category, so they’re left out of spending figures."
+              : "No outgoing payments to this merchant in the selected range."}
+          </Muted>
         ) : (
           <>
             <Box

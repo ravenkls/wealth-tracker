@@ -84,6 +84,7 @@ function entry(date: string, amount: number, patch: Partial<LedgerEntry> = {}): 
     currency: "GBP",
     categoryId: "food",
     category: "Food",
+    countsAs: "spending",
     merchant: "Shop",
     description: "CARD",
     account: "Current",

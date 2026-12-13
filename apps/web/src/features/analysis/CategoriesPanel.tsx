@@ -21,6 +21,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { categoryRoleLabels, categoryRoles, type CategoryRole } from "@wealth/domain";
 import { Icon } from "../../components/Icon";
 import { api, backgroundApi } from "../../lib/api";
 import { errorMessage } from "../../lib/data";
@@ -37,7 +38,12 @@ export function useCategories(enabled = true) {
     refetchInterval: 30000,
   });
 }
-type DraftCategory = { id: string; name: string; budgetCategory: string | null };
+type DraftCategory = {
+  id: string;
+  name: string;
+  budgetCategory: string | null;
+  countsAs: CategoryRole;
+};
 export function CategoriesPanel({
   budgetCategories,
 }: {
@@ -122,10 +128,11 @@ export function CategoriesPanel({
             disabled={!value}
             onClick={() => {
               setDraft(
-                value!.categories.map(({ id, name, budgetCategory }) => ({
+                value!.categories.map(({ id, name, budgetCategory, countsAs }) => ({
                   id,
                   name,
                   budgetCategory,
+                  countsAs,
                 })),
               );
               setVersion(value!.version);
@@ -144,7 +151,19 @@ export function CategoriesPanel({
             {value.categories.slice(0, expanded ? undefined : 8).map((category) => (
               <Chip
                 key={category.id}
-                label={category.name}
+                label={
+                  category.countsAs === "spending" ? (
+                    category.name
+                  ) : (
+                    <>
+                      {category.name}
+                      <Box component="span" sx={{ color: "text.secondary" }}>
+                        {" · "}
+                        {category.countsAs === "saving" ? "saving" : "ignored"}
+                      </Box>
+                    </>
+                  )
+                }
                 icon={<CategoryDot id={category.id} />}
                 size="small"
                 variant="outlined"
@@ -272,14 +291,30 @@ export function CategoriesPanel({
       >
         <DialogTitle id="category-dialog-title">Your categories</DialogTitle>
         <DialogContent>
-          <Stack spacing={1} sx={{ mb: 2 }}>
+          <Typography color="text.secondary" sx={{ fontSize: 12, mb: 2, maxWidth: 680 }}>
+            Only spending counts towards spending figures and budgets. Saving &amp; investing is
+            left out of spending and counted as money you kept. Ignored is left out of everything,
+            for money moving between your own accounts.
+          </Typography>
+          <Stack spacing={{ xs: 2, md: 1 }} sx={{ mb: 2, pt: 0.75 }}>
             {draft.map((category, index) => (
-              <Stack key={category.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+              <Box
+                key={category.id}
+                sx={{
+                  display: "grid",
+                  alignItems: "center",
+                  gap: 1,
+                  // Narrow screens stack the two choices under the name.
+                  gridTemplateColumns: {
+                    xs: "auto minmax(0,1fr) minmax(0,1fr) auto",
+                    md: "auto minmax(0,1fr) 190px 190px auto",
+                  },
+                }}
+              >
                 <CategoryDot id={category.id} />
                 <TextField
                   label={`Category ${index + 1}`}
                   value={category.name}
-                  fullWidth
                   size="small"
                   disabled={save.isPending}
                   slotProps={{ htmlInput: { maxLength: 80 } }}
@@ -296,13 +331,43 @@ export function CategoriesPanel({
                       ),
                     )
                   }
+                  sx={{ gridColumn: { xs: "2 / 4", md: "auto" } }}
                 />
+                <TextField
+                  select
+                  label="Counts as"
+                  size="small"
+                  value={category.countsAs}
+                  disabled={save.isPending}
+                  onChange={(e) => {
+                    const countsAs = e.target.value as CategoryRole;
+                    setDraft((previous) =>
+                      previous.map((c) =>
+                        c.id === category.id
+                          ? {
+                              ...c,
+                              countsAs,
+                              // Only spending is budgeted.
+                              budgetCategory: countsAs === "spending" ? c.budgetCategory : null,
+                            }
+                          : c,
+                      ),
+                    );
+                  }}
+                  sx={{ gridColumn: { xs: 2, md: "auto" }, gridRow: { xs: 2, md: "auto" } }}
+                >
+                  {categoryRoles.map((role) => (
+                    <MenuItem key={role} value={role}>
+                      {categoryRoleLabels[role]}
+                    </MenuItem>
+                  ))}
+                </TextField>
                 <TextField
                   select
                   label="Budget category"
                   size="small"
                   value={category.budgetCategory ?? ""}
-                  disabled={save.isPending}
+                  disabled={save.isPending || category.countsAs !== "spending"}
                   onChange={(e) =>
                     setDraft((previous) =>
                       previous.map((c) =>
@@ -310,7 +375,8 @@ export function CategoriesPanel({
                       ),
                     )
                   }
-                  sx={{ width: 190, flexShrink: 0 }}
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                  sx={{ gridColumn: { xs: 3, md: "auto" }, gridRow: { xs: 2, md: "auto" } }}
                 >
                   <MenuItem value="">
                     <em>Not budgeted</em>
@@ -336,10 +402,11 @@ export function CategoriesPanel({
                     if (draft.length === 1) setRecategorise(false);
                     setDraft((previous) => previous.filter((c) => c.id !== category.id));
                   }}
+                  sx={{ gridColumn: { xs: 4, md: "auto" }, gridRow: { xs: 1, md: "auto" } }}
                 >
                   <Icon name="close" size={18} />
                 </IconButton>
-              </Stack>
+              </Box>
             ))}
             {!draft.length && (
               <Typography color="text.secondary" sx={{ py: 2, fontSize: 13 }}>
@@ -355,7 +422,7 @@ export function CategoriesPanel({
               onClick={() =>
                 setDraft((previous) => [
                   ...previous,
-                  { id: crypto.randomUUID(), name: "", budgetCategory: null },
+                  { id: crypto.randomUUID(), name: "", budgetCategory: null, countsAs: "spending" },
                 ])
               }
             >

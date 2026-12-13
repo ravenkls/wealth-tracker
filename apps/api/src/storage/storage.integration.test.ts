@@ -1864,7 +1864,7 @@ it("categorises queued imports, preserves manual choices and rejects stale batch
     { id: category.id, name: category.name, budgetCategory: "Food" },
   ]);
   expect((await service.status(owner)).categories).toEqual([
-    { id: category.id, name: category.name, budgetCategory: "Food" },
+    { id: category.id, name: category.name, budgetCategory: "Food", countsAs: "spending" },
   ]);
   await service.work(owner);
   expect(submissions).toBe(1);
@@ -2130,4 +2130,33 @@ it("queries the selected month across pages without leaking adjacent dates or an
     categorisationStatus: "pending",
   });
   await expect(service.rules("another-owner")).rejects.toThrow("Connect Endute");
+
+  // What a category counts as travels with its transactions and survives saves that omit it.
+  await service.saveRule(f.owner, {
+    merchant: "Shop",
+    description: null,
+    action: { type: "category", categoryId: groceries.id },
+  });
+  const version = async () => (await service.status(f.owner)).version;
+  await service.save(f.owner, {
+    categories: [{ ...groceries, countsAs: "saving" }],
+    expectedVersion: await version(),
+  });
+  expect((await service.status(f.owner)).categories).toEqual([
+    { ...groceries, countsAs: "saving" },
+  ]);
+  const ruledId = enduteTransaction(2, "2026-09-01").id;
+  expect((await ruled()).get(ruledId)).toMatchObject({ countsAs: "saving" });
+  // A manual "no category" has nothing to inherit from, so it stays spending.
+  expect((await ruled()).get(fourth.id)).toMatchObject({ countsAs: "spending" });
+  expect(
+    (await service.ledger(f.owner, range)).entries.find((entry) => entry.id === ruledId),
+  ).toMatchObject({ countsAs: "saving" });
+  await service.save(f.owner, { categories: [groceries], expectedVersion: await version() });
+  expect((await service.status(f.owner)).categories[0]).toMatchObject({ countsAs: "saving" });
+  await service.save(f.owner, {
+    categories: [{ ...groceries, countsAs: "spending" }],
+    expectedVersion: await version(),
+  });
+  expect((await store.categorisation.config(f.owner)).categories).toEqual([groceries]);
 });

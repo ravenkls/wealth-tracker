@@ -75,6 +75,27 @@ export function authEntities(client: DynamoDBDocumentClient, table: string) {
   return { sessions, attempts, profiles: recordEntity<Profile>("profile", client, table) };
 }
 
+export function accessGrantEntity(client: DynamoDBDocumentClient, table: string) {
+  return new Entity(
+    {
+      model: { entity: "accessGrant", service: "wealth", version: "1" },
+      attributes: {
+        tokenHash: { type: "string", required: true },
+        userId: { type: "string", required: true },
+        scope: { type: ["read", "write"] as const, required: true },
+        lastUsedAt: { type: "string" },
+      },
+      indexes: {
+        primary: {
+          pk: { field: "pk", composite: ["tokenHash"] },
+          sk: { field: "sk", composite: [] },
+        },
+      },
+    },
+    { client, table },
+  );
+}
+
 export function monzoAttemptEntity(client: DynamoDBDocumentClient, table: string) {
   return new Entity(
     {

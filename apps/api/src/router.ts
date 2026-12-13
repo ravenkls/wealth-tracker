@@ -5,6 +5,7 @@ import type { EnduteService } from "./application/endute-service";
 import { EnduteError } from "./integrations/endute";
 import type { MonzoService } from "./application/monzo-service";
 import { MonzoError } from "./integrations/monzo";
+import type { AccessTokenService } from "./auth/access-tokens";
 import { initTRPC, TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { netWorthAssets } from "@wealth/domain";
@@ -58,6 +59,7 @@ export interface ApiContext {
   readonly trustedOrigin: boolean;
 }
 export interface ApiDependencies {
+  readonly tokens?: Pick<AccessTokenService, "list" | "create" | "revoke">;
   readonly categorisation?: Pick<
     CategorisationService,
     | "status"
@@ -150,6 +152,10 @@ export function createRouter(d: ApiDependencies) {
   const monzo = () => {
     if (!d.monzo) throw new InputError("Monzo tracking is unavailable.");
     return d.monzo;
+  };
+  const tokens = () => {
+    if (!d.tokens) throw new InputError("Access tokens are unavailable.");
+    return d.tokens;
   };
   return router({
     health: publicProcedure.query(async () => ({
@@ -380,6 +386,18 @@ export function createRouter(d: ApiDependencies) {
         .mutation(({ ctx, input }) =>
           run(() => monzo().disconnect(ctx.user.userId, input.id, input.expectedVersion)),
         ),
+    }),
+    // Session-only: an access token can never list, mint or revoke tokens.
+    tokens: router({
+      list: protectedProcedure.query(({ ctx }) => run(() => tokens().list(ctx.user.userId))),
+      create: protectedProcedure
+        .input(
+          z.object({ name: z.string().trim().min(1).max(60), scope: z.enum(["read", "write"]) }),
+        )
+        .mutation(({ ctx, input }) => run(() => tokens().create(ctx.user.userId, input))),
+      revoke: protectedProcedure
+        .input(z.object({ id: z.uuid() }))
+        .mutation(({ ctx, input }) => run(() => tokens().revoke(ctx.user.userId, input.id))),
     }),
     connections: router({
       setDisplayMode: protectedProcedure

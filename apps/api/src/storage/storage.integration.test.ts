@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createLocalDatabase } from "../local/database";
 import { DynamoAuthStore } from "../auth/store";
+import { AccessTokenService, DynamoAccessTokenStore } from "../auth/access-tokens";
 import { WealthStore } from "./records";
 import { hasErrorName } from "./errors";
 import { month, pence } from "@wealth/domain";
@@ -55,6 +56,46 @@ it("consumes a bound OAuth attempt only once", async () => {
   expect(await auth.consumeAttempt("oauth", "wrong-browser", 100)).toBeNull();
   expect((await auth.consumeAttempt("oauth", "browser", 100))?.verifier).toBe("secret");
   expect(await auth.consumeAttempt("oauth", "browser", 100)).toBeNull();
+});
+it("authenticates access tokens per owner until they are revoked", async () => {
+  let now = new Date("2026-12-01T10:00:00Z");
+  const accessStore = new DynamoAccessTokenStore(client, table);
+  const tokens = new AccessTokenService(accessStore, () => now);
+  const reader = await tokens.create("token-owner", { name: "Reader", scope: "read" });
+  now = new Date("2026-12-01T10:05:00Z");
+  const writer = await tokens.create("token-owner", { name: "Writer", scope: "write" });
+  expect(await tokens.list("someone-else")).toEqual([]);
+  expect(await tokens.authenticate(writer.token)).toEqual({
+    userId: "token-owner",
+    scope: "write",
+  });
+  expect(await tokens.authenticate(`wealth_${"x".repeat(43)}`)).toBeNull();
+  expect(await tokens.list("token-owner")).toEqual([
+    {
+      id: reader.id,
+      name: "Reader",
+      scope: "read",
+      createdAt: "2026-12-01T10:00:00.000Z",
+      lastUsedAt: null,
+    },
+    {
+      id: writer.id,
+      name: "Writer",
+      scope: "write",
+      createdAt: "2026-12-01T10:05:00.000Z",
+      lastUsedAt: "2026-12-01T10:05:00.000Z",
+    },
+  ]);
+  await expect(tokens.revoke("someone-else", writer.id)).rejects.toThrow("not found");
+  await tokens.revoke("token-owner", writer.id);
+  expect(await tokens.authenticate(writer.token)).toBeNull();
+  // Recording use of a revoked token must not bring its grant back.
+  expect(await accessStore.list("token-owner")).toHaveLength(1);
+  await expect(accessStore.touch("0".repeat(64), now.toISOString())).rejects.toThrow(
+    "conditional request failed",
+  );
+  expect(await accessStore.grant("0".repeat(64))).toBeNull();
+  expect(await tokens.authenticate(reader.token)).toEqual({ userId: "token-owner", scope: "read" });
 });
 it("enforces user isolation, atomic monthly revisions and retry identity", async () => {
   const first: Snapshot = {

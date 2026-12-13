@@ -25,6 +25,7 @@ const paths = {
   income: "M12 3v14 M6 11l6 6 6-6 M5 21h14",
   logout: "M14 4h5v16h-5 M10 8l-4 4 4 4 M6 12h9",
   edit: "M4 20h4L19 9l-4-4L4 16z",
+  key: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M11 13l9-9 M16 8l3 3",
 };
 export type IconName = keyof typeof paths;
 export function Icon({

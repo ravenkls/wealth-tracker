@@ -7,7 +7,7 @@ AWS account `235607286117`, region `eu-west-2`. CloudFront's ACM certificate is 
 ## Runtime
 
 - Private S3 assets behind CloudFront with origin access control and an extensionless-path SPA rewrite.
-- `/api/*` and `/auth/*` route uncached to HTTP API Gateway and one ARM64 Node 24 Lambda.
+- `/api/*`, `/auth/*` and `/mcp` route uncached to HTTP API Gateway and one ARM64 Node 24 Lambda.
 - One on-demand DynamoDB table with `pk`/`sk`, `expiresAt` TTL, point-in-time recovery and deletion protection.
 - A private transaction worker and EventBridge Scheduler running every five minutes import Endute transactions into the same table.
 - One rotating KMS key for provider credentials. Ciphertext is bound to the user/connection using encryption context.

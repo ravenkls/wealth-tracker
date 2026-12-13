@@ -22,6 +22,9 @@ import { createLocalDatabase, isTableReady } from "./database";
 import { DynamoAuthStore } from "../auth/store";
 import { GoogleIdentityProvider } from "../auth/google";
 import { AuthService } from "../auth/service";
+import { AccessTokenService, DynamoAccessTokenStore } from "../auth/access-tokens";
+import { createMcpRequestHandler } from "../mcp/request";
+import { createMcpHandler } from "../mcp/node";
 import { createAuthHandler } from "../http/auth-routes";
 import { readCookies, sessionCookie, setCookie } from "../http/cookies";
 
@@ -63,14 +66,22 @@ const categorisation = new CategorisationService(
 );
 const endute = new EnduteService(wealthStore, enduteClient, cipher);
 const handleAuth = createAuthHandler(auth, config.appOrigin, monzo);
+const tokens = new AccessTokenService(new DynamoAccessTokenStore(documents, config.tableName));
+const wealth = new WealthService(wealthStore);
+const snapshots = new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute);
+const handleMcp = createMcpHandler(
+  createMcpRequestHandler({ wealth, snapshots, analysis, categorisation }, tokens),
+  config.appOrigin,
+);
 const appRouter = createRouter({
+  tokens,
   monzo,
   endute,
   analysis,
   categorisation,
-  wealth: new WealthService(wealthStore),
+  wealth,
   connections: new ConnectionService(wealthStore, provider, cipher),
-  snapshots: new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute),
+  snapshots,
   isDatabaseReady: () => isTableReady(database, config.tableName),
 });
 const handleApi = createHTTPHandler({
@@ -103,6 +114,7 @@ const server = createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
     if (await handleAuth(req, res)) return;
+    if (await handleMcp(req, res)) return;
     if (req.url?.startsWith("/api/trpc/")) {
       await handleApi(req, res);
       return;

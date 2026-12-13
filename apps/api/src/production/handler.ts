@@ -16,6 +16,8 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { AuthService } from "../auth/service";
+import { AccessTokenService, DynamoAccessTokenStore } from "../auth/access-tokens";
+import { createMcpRequestHandler } from "../mcp/request";
 import { DynamoAuthStore } from "../auth/store";
 import { GoogleIdentityProvider } from "../auth/google";
 import { WealthStore } from "../storage/records";
@@ -90,14 +92,20 @@ async function initialize() {
     !!config.GEMINI_SECRET_ARN,
     config.GEMINI_MODEL,
   );
+  const tokens = new AccessTokenService(
+    new DynamoAccessTokenStore(documents, config.DYNAMODB_TABLE),
+  );
+  const wealth = new WealthService(store);
+  const snapshots = new SnapshotService(store, provider, cipher, undefined, monzo, endute);
   const router = createRouter({
+    tokens,
     monzo,
     endute,
     analysis,
     categorisation,
-    wealth: new WealthService(store),
+    wealth,
     connections: new ConnectionService(store, provider, cipher),
-    snapshots: new SnapshotService(store, provider, cipher, undefined, monzo, endute),
+    snapshots,
     isDatabaseReady: async () => {
       try {
         return (
@@ -117,6 +125,7 @@ async function initialize() {
     auth,
     router,
     handleAuth: createAuthRequestHandler(auth, config.APP_ORIGIN, monzo),
+    handleMcp: createMcpRequestHandler({ wealth, snapshots, analysis, categorisation }, tokens),
   };
 }
 let runtime: ReturnType<typeof initialize> | undefined;
@@ -126,10 +135,12 @@ export async function handler(event: APIGatewayProxyEventV2) {
       runtime = undefined;
       throw error;
     });
-    const { config, auth, router, handleAuth } = await runtime;
+    const { config, auth, router, handleAuth, handleMcp } = await runtime;
     const request = gatewayRequest(event, config.APP_ORIGIN);
     const authResponse = await handleAuth(request);
     if (authResponse) return gatewayResponse(authResponse);
+    const mcpResponse = await handleMcp(request);
+    if (mcpResponse) return gatewayResponse(mcpResponse);
     if (!event.rawPath.startsWith("/api/trpc/"))
       return gatewayResponse(new Response(null, { status: 404 }));
     return gatewayResponse(

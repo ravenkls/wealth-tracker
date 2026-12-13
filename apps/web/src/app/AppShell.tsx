@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { useAppearance } from "./AppearanceProvider";
 import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
+import { AccessTokensDialog } from "../features/access/AccessTokensDialog";
 
 const navigation = [
   ["overview", "Overview"],
@@ -110,6 +111,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
     !!wealth.data?.bankConnections.some((connection) => connection.provider === "endute");
   const appearance = useAppearance();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   const disabled = (icon: Destination) =>
     (preview && icon !== "overview") || (needsEndute(icon) && !analysisEnabled);
   const selected = (icon: Destination) => location.pathname === path(icon);
@@ -174,6 +176,14 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
           ))}
         </List>
         <Box sx={{ mt: "auto", pt: 3 }}>
+          {user && !preview && (
+            <ListItemButton onClick={() => setAccessOpen(true)}>
+              <ListItemIcon>
+                <Icon name="key" />
+              </ListItemIcon>
+              <ListItemText primary="Connect assistant" />
+            </ListItemButton>
+          )}
           {user && (
             <ListItemButton
               onClick={appearance.toggle}
@@ -383,6 +393,20 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               <Icon name="chevron" size={16} />
             </ListItemButton>
           ))}
+          {user && !preview && (
+            <ListItemButton
+              onClick={() => {
+                setMoreOpen(false);
+                setAccessOpen(true);
+              }}
+              sx={{ minHeight: 52 }}
+            >
+              <ListItemIcon sx={{ minWidth: 38 }}>
+                <Icon name="key" size={21} />
+              </ListItemIcon>
+              <ListItemText primary="Connect assistant" />
+            </ListItemButton>
+          )}
           {user && (
             <ListItemButton
               onClick={appearance.toggle}
@@ -439,6 +463,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
           )}
         </Box>
       </Drawer>
+      {accessOpen && <AccessTokensDialog onClose={() => setAccessOpen(false)} />}
     </>
   );
 }

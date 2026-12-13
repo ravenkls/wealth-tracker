@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": { target: `http://127.0.0.1:${apiPort}` },
         "/auth": { target: `http://127.0.0.1:${apiPort}` },
+        "/mcp": { target: `http://127.0.0.1:${apiPort}` },
       },
     },
   };

@@ -84,7 +84,7 @@ resource "aws_cloudfront_distribution" "web" {
     }
   }
   dynamic "ordered_cache_behavior" {
-    for_each = ["/api/*", "/auth/*"]
+    for_each = ["/api/*", "/auth/*", "/mcp"]
     content {
       path_pattern             = ordered_cache_behavior.value
       target_origin_id         = "api"

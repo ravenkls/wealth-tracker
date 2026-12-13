@@ -1,3 +1,4 @@
+import type { AccessTokenService } from "./auth/access-tokens";
 import type { WealthService } from "./application/wealth-service";
 import type { ConnectionService } from "./application/connection-service";
 import type { SnapshotService } from "./application/snapshot-service";
@@ -214,4 +215,38 @@ it("guards Analysis reads and refreshes and keeps pagination scoped to the signe
   ).rejects.toThrow("Sign in");
   await caller.analysis.refresh();
   expect(analysis.sync).toHaveBeenCalledWith("owner");
+});
+it("manages access tokens only for a signed-in session on the app origin", async () => {
+  const tokens = {
+    list: vi.fn<AccessTokenService["list"]>(),
+    create: vi.fn<AccessTokenService["create"]>(),
+    revoke: vi.fn<AccessTokenService["revoke"]>(),
+  };
+  tokens.create.mockResolvedValue({
+    id: "id",
+    name: "Claude",
+    scope: "read",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    token: "wealth_secret",
+  });
+  const router = createRouter({ ...mockServices(), tokens, isDatabaseReady: async () => true });
+  const user = { userId: "token-user", profile: { name: "User", email: "user@example.test" } };
+  await expect(
+    router.createCaller({ user: null, trustedOrigin: true }).tokens.list(),
+  ).rejects.toThrow("Sign in");
+  await expect(
+    router
+      .createCaller({ user, trustedOrigin: false })
+      .tokens.create({ name: "Claude", scope: "read" }),
+  ).rejects.toThrow("origin");
+  const caller = router.createCaller({ user, trustedOrigin: true });
+  await expect(caller.tokens.create({ name: " ", scope: "read" })).rejects.toThrow("Too small");
+  await expect(caller.tokens.create({ name: "Claude", scope: "admin" as never })).rejects.toThrow(
+    "Invalid option",
+  );
+  expect(tokens.create).not.toHaveBeenCalled();
+  expect((await caller.tokens.create({ name: " Claude ", scope: "read" })).token).toBe(
+    "wealth_secret",
+  );
+  expect(tokens.create).toHaveBeenCalledWith("token-user", { name: "Claude", scope: "read" });
 });

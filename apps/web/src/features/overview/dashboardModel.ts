@@ -68,7 +68,8 @@ export function accountMovers(
   return { movers, unchanged: all.length - movers.length };
 }
 
-// Positions across every connected investment account, with how each unit price has moved.
+// Everything held as investments: positions in connected accounts with how each unit price has
+// moved, cash waiting in those accounts, and investment accounts recorded as a single balance.
 export function holdings(latest: Snapshot, previous: Snapshot | undefined) {
   const positions = (snapshot: Snapshot | undefined) => {
     const merged = new Map<string, { name: string; quantity: number; value: number }>();
@@ -82,24 +83,42 @@ export function holdings(latest: Snapshot, previous: Snapshot | undefined) {
     return merged;
   };
   const before = positions(previous);
-  const now = positions(latest);
-  const total = [...now.values()].reduce((sum, position) => sum + position.value, 0);
-  const rows = [...now]
-    .map(([ticker, position]) => {
-      const prior = before.get(ticker);
-      const comparable = !!prior && prior.quantity > 0 && prior.value > 0 && position.quantity > 0;
-      return {
-        ticker,
-        name: position.name,
-        value: position.value,
-        share: total > 0 ? position.value / total : 0,
-        priceChange: comparable
-          ? position.value / position.quantity / (prior.value / prior.quantity) - 1
-          : null,
-        priorValue: comparable ? prior.value : 0,
-      };
-    })
-    .filter((row) => row.value > 0)
+  const priced = [...positions(latest)].map(([ticker, position]) => {
+    const prior = before.get(ticker);
+    const comparable = !!prior && prior.quantity > 0 && prior.value > 0 && position.quantity > 0;
+    return {
+      ticker,
+      name: position.name,
+      kind: "position" as const,
+      value: position.value,
+      priceChange: comparable
+        ? position.value / position.quantity / (prior.value / prior.quantity) - 1
+        : null,
+      priorValue: comparable ? prior.value : 0,
+    };
+  });
+  // A balance typed in by hand has no units, so a change in it can't be told apart from a deposit.
+  const unpriced = (ticker: string, name: string, kind: "cash" | "account", value: number) => ({
+    ticker,
+    name,
+    kind,
+    value,
+    priceChange: null,
+    priorValue: 0,
+  });
+  const cash = latest.investments.reduce((sum, account) => sum + account.cash, 0);
+  const all = [
+    ...priced,
+    unpriced("cash", "Uninvested cash", "cash", cash),
+    ...latest.balances
+      .filter((balance) => balance.kind === "investment")
+      .map((balance) =>
+        unpriced(`account:${balance.accountId}`, balance.name, "account", balance.balance),
+      ),
+  ].filter((row) => row.value > 0);
+  const total = all.reduce((sum, row) => sum + row.value, 0);
+  const rows = all
+    .map((row) => ({ ...row, share: total > 0 ? row.value / total : 0 }))
     .sort((a, b) => b.value - a.value);
   // Weighted by what was held last time, so buying or selling since doesn't count as a price move.
   const weight = rows.reduce((sum, row) => sum + row.priorValue, 0);
@@ -109,6 +128,8 @@ export function holdings(latest: Snapshot, previous: Snapshot | undefined) {
     priceMove: weight
       ? rows.reduce((sum, row) => sum + row.priorValue * (row.priceChange ?? 0), 0) / weight
       : null,
+    // Named so the widget can say which part of the total has no price movement.
+    unpriced: rows.filter((row) => row.kind === "account").map((row) => row.name),
   };
 }
 export type Holdings = ReturnType<typeof holdings>;

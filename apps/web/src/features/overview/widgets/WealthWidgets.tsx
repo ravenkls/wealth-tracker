@@ -93,6 +93,7 @@ export function HoldingsWidget({
       ? [
           {
             ticker: "other",
+            kind: "position" as const,
             name: `${rest.length} more`,
             value: rest.reduce((sum, holding) => sum + holding.value, 0),
             share: rest.reduce((sum, holding) => sum + holding.share, 0),
@@ -117,10 +118,15 @@ export function HoldingsWidget({
             />{" "}
             <Caption sx={{ display: "inline" }}>
               price movement since {shortMonth(previous.month)}
+              {!!held.unpriced.length && ", priced holdings only"}
             </Caption>
           </>
         ) : (
-          <Caption>Price movement appears after two snapshots</Caption>
+          <Caption>
+            {held.rows.some((holding) => holding.kind === "position")
+              ? "Price movement appears after two snapshots"
+              : "Recorded balances have no price movement"}
+          </Caption>
         )}
       </Box>
       <Box aria-hidden sx={{ display: "flex", gap: "2px", height: 8, mt: 1.75, mb: 1.75 }}>
@@ -156,6 +162,7 @@ export function HoldingsWidget({
               </Typography>
               <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.1 }}>
                 {Math.round(slice.share * 100)}% of holdings
+                {slice.kind === "account" && " · recorded balance"}
                 {slice.priceChange !== null && (
                   <>
                     {" · "}

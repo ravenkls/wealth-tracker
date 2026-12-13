@@ -29,7 +29,7 @@ import { TimelineChart } from "../../components/charts/TimelineChart";
 import { colors, historyPoints } from "../../components/charts/chartData";
 import { daysInMonth } from "../analysis/ledgerModel";
 import { AssetSplit } from "./AssetSplit";
-import { upcomingPayments } from "./dashboardModel";
+import { holdings, upcomingPayments } from "./dashboardModel";
 import { rankInsights, spendingInsights, wealthInsights } from "./insights";
 import { UpdatePrompt } from "./UpdatePrompt";
 import { useSpending } from "./useSpending";
@@ -216,7 +216,7 @@ export function LiveOverview({
   );
   const recorded = latest?.month === data.currentMonth;
   const wealthTiles =
-    2 + (previous ? 1 : 0) + (latest?.investments.some((row) => row.positions.length) ? 1 : 0);
+    2 + (previous ? 1 : 0) + (latest && holdings(latest, previous).rows.length ? 1 : 0);
   return (
     <>
       <PageHeading title="Overview">

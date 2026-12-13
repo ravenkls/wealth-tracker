@@ -166,6 +166,35 @@ describe("holdings", () => {
     expect(result.priceMove).toBeCloseTo(0);
     expect(holdings(after, undefined).priceMove).toBeNull();
   });
+  it("includes uninvested cash and investment accounts recorded as a balance", () => {
+    const account = { ...isa([["VWRP", 10, 100000]]), cash: pence(5000), total: pence(105000) };
+    const before = snapshot("2026-08", {
+      investments: [account],
+      balances: [balance("coinbase", "investment", 20000)],
+    });
+    const after = snapshot("2026-09", {
+      investments: [{ ...isa([["VWRP", 10, 110000]]), cash: pence(5000), total: pence(115000) }],
+      balances: [
+        balance("coinbase", "investment", 85000),
+        balance("empty", "investment", 0),
+        balance("current", "cash", 300000),
+        balance("workplace", "pension", 900000),
+      ],
+    });
+    const result = holdings(after, before);
+    expect(result.rows.map((row) => [row.ticker, row.kind, row.value])).toEqual([
+      ["VWRP", "position", 110000],
+      ["account:coinbase", "account", 85000],
+      ["cash", "cash", 5000],
+    ]);
+    // The whole of recorded investments, not only what a broker itemises.
+    expect(result.total).toBe(200000);
+    expect(result.total).toBe(Number(after.investmentTotal));
+    expect(result.rows[1]).toMatchObject({ share: 0.425, priceChange: null });
+    // A bigger balance may be a deposit, so only priced positions move the figure.
+    expect(result.priceMove).toBeCloseTo(0.1);
+    expect(result.unpriced).toEqual(["coinbase"]);
+  });
 });
 
 describe("netWorthStory", () => {

@@ -88,29 +88,59 @@ export const budgetInput = z.object({
   }),
 });
 const baseSnapshot = {
-  month: period,
-  expectedVersion,
-  operationId: z.uuid(),
-  notes: z.string().max(2000),
-  replaceConfirmed: z.boolean(),
+  month: period.describe("The month being saved, YYYY-MM."),
+  expectedVersion: expectedVersion.describe(
+    "Version of the snapshot already saved for this month, or 0 if there is none.",
+  ),
+  operationId: z
+    .uuid()
+    .describe(
+      "A new UUID for this change. Sending the same call again with the same UUID returns the original result instead of saving twice.",
+    ),
+  notes: z.string().max(2000).describe("Free-text note for the month; empty string for none."),
+  replaceConfirmed: z
+    .boolean()
+    .describe("Must be true to overwrite a month that already has a snapshot; otherwise false."),
 };
+const manualBalances = z
+  .array(
+    z.object({
+      accountId: z.uuid(),
+      balance: amount.describe("Balance in pence; negative for a debt."),
+    }),
+  )
+  .max(200);
+const periodIncome = nonnegative
+  .nullable()
+  .describe(
+    "Income actually received, in pence, since the previous snapshot was captured. The budget's monthly income (budgetSummary.income) is the usual starting figure. null means unknown, which leaves this month's savings metrics unavailable.",
+  );
+const cashPensionContributions = nonnegative
+  .nullable()
+  .describe(
+    "Pension payments made from cash, in pence, since the previous snapshot. Usually 0; employer and salary-sacrifice contributions do not count. null means unknown.",
+  );
 export const currentSnapshotInput = z.object({
   ...baseSnapshot,
-  balances: z.array(z.object({ accountId: z.uuid(), balance: amount })).max(200),
-  periodIncome: nonnegative.nullable(),
-  cashPensionContributions: nonnegative.nullable(),
+  balances: manualBalances.describe(
+    "One entry for every account that is not archived and is not synced (no automation, or automation.unsynced). Synced accounts and investment connections are fetched by the server and must not be listed.",
+  ),
+  periodIncome,
+  cashPensionContributions,
 });
 export const historicalSnapshotInput = z.object({
   ...baseSnapshot,
-  cash: amount,
-  investments: amount,
-  pensions: amount,
+  cash: amount.describe("Total cash in pence, net of debts."),
+  investments: amount.describe("Total investments in pence."),
+  pensions: amount.describe("Total pensions in pence."),
 });
 export const correctionInput = z.object({
   ...baseSnapshot,
-  balances: z.array(z.object({ accountId: z.uuid(), balance: amount })).max(200),
-  periodIncome: nonnegative.nullable(),
-  cashPensionContributions: nonnegative.nullable(),
+  balances: manualBalances.describe(
+    "One entry for every balance in the saved snapshot that has no automation, with its corrected value.",
+  ),
+  periodIncome,
+  cashPensionContributions,
 });
 export const connectionDisplayMode = z.enum(["account", "holdings"]);
 export const connectionInput = z.object({

@@ -327,19 +327,19 @@ export function createRouter(d: ApiDependencies) {
 
       record: protectedProcedure
         .meta({
-          mcp: "Record the current London calendar month. Supply a balance for every active manual account (those without automation, or with automation.unsynced); connected investments and synced bank accounts are fetched live. expectedVersion is the month's existing snapshot version, or 0. Replacing an existing month needs replaceConfirmed true, so ask the user first. Nothing is saved if any live valuation fails.",
+          mcp: "Record this month's net-worth snapshot. Steps: (1) call overview_get; (2) use its currentMonth as month; (3) for every account that is not archived and is not synced (no automation, or automation.unsynced), send a balance, starting from its workingBalance and confirming the figures with the user; (4) set periodIncome and cashPensionContributions as their field descriptions say, confirming with the user; (5) if latestSnapshot is for this month, pass its version as expectedVersion and ask the user before setting replaceConfirmed true, otherwise send 0 and false. The server fetches investment connections and synced bank accounts live during this call, so do not send them and do not refresh connections first (a refresh just beforehand can make this call fail with a wait-and-retry error). If any live fetch fails nothing is saved; report the error and retry later with the same operationId.",
         })
         .input(currentSnapshotInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.record(ctx.user.userId, input))),
       historical: protectedProcedure
         .meta({
-          mcp: "Record totals for a month before the current one: cash, investments and pensions in pence. expectedVersion is the month's existing snapshot version, or 0. Replacing an existing month needs replaceConfirmed true, so ask the user first.",
+          mcp: "Record totals for a month before the current one when no per-account detail exists: cash, investments and pensions in pence. If snapshots_list shows the month already has a snapshot, pass its version as expectedVersion and ask the user before setting replaceConfirmed true; otherwise send 0 and false.",
         })
         .input(historicalSnapshotInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.historical(ctx.user.userId, input))),
       correct: protectedProcedure
         .meta({
-          mcp: "Correct a month that was recorded live: resend the balance of every manual account in that snapshot, plus notes, periodIncome and cashPensionContributions. Captured investment values are kept. Set replaceConfirmed true. The previous revision is kept.",
+          mcp: 'Correct a month that was recorded live (source "current"). Read it with snapshots_list, then resend every balance that has no automation, plus notes, periodIncome and cashPensionContributions, changing only what is wrong. Captured investment and synced-bank values are kept as recorded. expectedVersion is the snapshot\'s version and replaceConfirmed must be true. The previous revision is kept. To change a single field, snapshots_inline_correct is simpler.',
         })
         .input(correctionInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.correct(ctx.user.userId, input))),

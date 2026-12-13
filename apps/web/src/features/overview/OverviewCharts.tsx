@@ -1,9 +1,7 @@
-import { selectedAssets } from "./assetSelection";
-import type { AssetKind } from "./assetSelection";
+import type { ReactNode } from "react";
 import { Box, LinearProgress, Typography } from "@mui/material";
 import { formatGbp } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
-import { BreakdownChart } from "../../components/charts/BreakdownChart";
 import { ChartFrame, ChartEmpty, chartGrid } from "../../components/charts/ChartFrame";
 import { colors, savingsPoints } from "../../components/charts/chartData";
 import { TimelineChart } from "../../components/charts/TimelineChart";
@@ -11,11 +9,12 @@ import type { AppData } from "../../lib/data";
 export function OverviewCharts({
   data,
   range,
-  assets,
+  extra,
 }: {
   readonly data: AppData;
   readonly range: HistoryRange;
-  readonly assets: readonly AssetKind[];
+  // A further card to sit in the same grid.
+  readonly extra?: ReactNode;
 }) {
   const latest = data.snapshots.at(-1);
   if (!latest) return null;
@@ -24,18 +23,13 @@ export function OverviewCharts({
   const available = points.some((point) => point.saved !== null);
   return (
     <Box sx={{ mt: 3 }}>
-      <Box sx={chartGrid}>
-        <ChartFrame title="Asset mix" subtitle="Latest recorded snapshot">
-          <BreakdownChart
-            kind="donut"
-            points={selectedAssets(assets).map((asset) => ({
-              id: asset.key,
-              name: asset.label,
-              value: latest[asset.field],
-              color: colors[asset.key],
-            }))}
-          />
-        </ChartFrame>
+      <Box
+        sx={{
+          ...chartGrid,
+          // An odd card out takes the full row rather than leaving a gap.
+          "& > :last-child:nth-of-type(odd)": { gridColumn: { lg: "1 / -1" } },
+        }}
+      >
         <ChartFrame
           title="Savings this year"
           subtitle={data.currentMonth.slice(0, 4) + " completed intervals, excluding pensions"}
@@ -93,32 +87,36 @@ export function OverviewCharts({
             </>
           )}
         </ChartFrame>
+        {available && (
+          <>
+            <ChartFrame
+              title="Saved between readings"
+              subtitle="Reading intervals, shown in the ending snapshot month"
+            >
+              <TimelineChart
+                points={points}
+                series={[
+                  { key: "saved", name: "Saved", color: colors.saved, type: "bar", signed: true },
+                ]}
+              />
+            </ChartFrame>
+            <ChartFrame
+              title="Savings rate"
+              subtitle="Savings as a share of income between readings"
+            >
+              <TimelineChart
+                points={points}
+                percent
+                series={[
+                  { key: "rate", name: "Savings rate", color: colors.investments, type: "line" },
+                ]}
+                empty="No positive-income intervals in this range."
+              />
+            </ChartFrame>
+          </>
+        )}
+        {extra}
       </Box>
-      {available ? (
-        <Box sx={chartGrid}>
-          <ChartFrame
-            title="Saved between readings"
-            subtitle="Reading intervals, shown in the ending snapshot month"
-          >
-            <TimelineChart
-              points={points}
-              series={[
-                { key: "saved", name: "Saved", color: colors.saved, type: "bar", signed: true },
-              ]}
-            />
-          </ChartFrame>
-          <ChartFrame title="Savings rate" subtitle="Savings as a share of income between readings">
-            <TimelineChart
-              points={points}
-              percent
-              series={[
-                { key: "rate", name: "Savings rate", color: colors.investments, type: "line" },
-              ]}
-              empty="No positive-income intervals in this range."
-            />
-          </ChartFrame>
-        </Box>
-      ) : null}
     </Box>
   );
 }

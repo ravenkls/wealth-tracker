@@ -35,7 +35,7 @@ export function ChartFrame({
           flexWrap: "wrap",
         }}
       >
-        <Box>
+        <Box sx={{ flex: "1 1 0", minWidth: 180 }}>
           <Typography component="h2" sx={{ fontSize: 17, fontWeight: 550 }}>
             {title}
           </Typography>

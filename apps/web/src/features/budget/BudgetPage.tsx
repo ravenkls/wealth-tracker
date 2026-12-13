@@ -722,8 +722,9 @@ function LineEditor({
                 label={line.name + " amount"}
                 value={line.amount}
                 onCommit={(amount) => {
-                  if (readMoney(amount, line.name) < 0) throw new Error("Enter a positive amount.");
-                  update(line.id, { amount });
+                  const value = readMoney(amount, line.name);
+                  if (value < 0) throw new Error("Enter a positive amount.");
+                  update(line.id, { amount: moneyInput(value) });
                 }}
               />
             ),

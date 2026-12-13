@@ -72,6 +72,7 @@ export function HistoryPage({ data }: { readonly data: AppData }) {
               row.source === "historical" ? (
                 <EditableCell
                   numeric
+                  signed={field === "cash"}
                   label={row.month + " " + field}
                   value={moneyInput(row[field])}
                   disabled={saving.disabled}
@@ -205,6 +206,7 @@ function SnapshotDetails({
               ) : (
                 <EditableCell
                   numeric
+                  signed
                   label={balance.name + " recorded balance"}
                   value={moneyInput(balance.balance)}
                   disabled={disabled}

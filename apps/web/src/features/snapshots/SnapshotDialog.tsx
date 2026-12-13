@@ -1,5 +1,6 @@
-import { SnapshotBalancesTable } from "./SnapshotBalancesTable";
-import { useRef, useState } from "react";
+import { UpdateBalances } from "./UpdateBalances";
+import type { BalanceRow, ExtraField, FixedRow } from "./UpdateBalances";
+import { useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   Alert,
@@ -15,17 +16,11 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import {
-  formatGbp,
-  formatMonth,
-  hasManualBalance,
-  month,
-  sumMoney,
-  readingAt,
-} from "@wealth/domain";
+import { formatMonth, hasManualBalance, month, pence, sumMoney, readingAt } from "@wealth/domain";
 import type { Snapshot } from "@wealth/domain";
 import { MoneyField, moneyInput, nullableMoney, readMoney } from "../../components/Fields";
 import { api } from "../../lib/api";
+import { settleAmount } from "../../lib/amountEntry";
 import { errorMessage, useRefresh } from "../../lib/data";
 import type { AppData } from "../../lib/data";
 export function SnapshotDialog({
@@ -101,7 +96,9 @@ export function SnapshotDialog({
       const base = {
         month: selectedMonth,
         expectedVersion: existing?.version ?? 0,
-        replaceConfirmed: confirmed,
+        // Updating balances says outright that it replaces this month, so only the
+        // free month picker asks for a separate confirmation.
+        replaceConfirmed: mode === "historical" ? confirmed : !!existing,
         notes,
       };
       const values =
@@ -116,10 +113,13 @@ export function SnapshotDialog({
               ...base,
               balances: rows.map((row) => ({
                 accountId: row.id,
-                balance: readMoney(balances[row.id] ?? "", row.name),
+                balance: readMoney(settleAmount(balances[row.id] ?? ""), row.name),
               })),
-              periodIncome: nullableMoney(income, "Income"),
-              cashPensionContributions: nullableMoney(pensionCash, "Pension contributions"),
+              periodIncome: nullableMoney(settleAmount(income, "empty"), "Income"),
+              cashPensionContributions: nullableMoney(
+                settleAmount(pensionCash, "empty"),
+                "Pension contributions",
+              ),
             };
       const signature = JSON.stringify({ mode, ...values });
       if (signature !== operation.current.signature)
@@ -156,6 +156,126 @@ export function SnapshotDialog({
     setExisting(data.snapshots.find((snapshot) => snapshot.month === value) ?? null);
     setConfirmed(false);
   }
+  const order = useMemo(
+    () =>
+      new Map(
+        data.preferences
+          .find((item) => item.id === "accounts")
+          ?.preferences.rowOrder.map((id, index) => [id, index]),
+      ),
+    [data.preferences],
+  );
+  if (mode !== "historical") {
+    const entries: BalanceRow[] = [...rows]
+      .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        previous: priorBalance(row.id),
+      }));
+    const fixedRows: FixedRow[] =
+      mode === "current"
+        ? [
+            ...data.accounts
+              .filter((account) => !account.archived && !hasManualBalance(account))
+              .map((account) => ({
+                id: account.id,
+                name: account.name,
+                detail: "Synced account",
+                value: account.workingBalance ?? null,
+              })),
+            ...data.connections
+              .filter((connection) => !connection.disconnected)
+              .map((connection) => ({
+                id: connection.id,
+                name: connection.name,
+                detail: "Trading 212",
+                value: connection.valuation.total,
+              })),
+          ]
+        : [
+            ...initial!.balances
+              .filter((balance) => balance.automation)
+              .map((balance) => ({
+                id: balance.accountId,
+                name: balance.name,
+                detail: "Synced account",
+                value: balance.balance,
+              })),
+            ...initial!.investments.map((investment) => ({
+              id: investment.connectionId,
+              name: investment.name,
+              detail: "Trading 212",
+              value: investment.total,
+            })),
+          ];
+    const since = previousReading
+      ? `Since ${new Date(previousReading).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}`
+      : "Needs an earlier snapshot to compare with";
+    const fields: ExtraField[] = hasManualInvestments
+      ? []
+      : [
+          {
+            id: "income",
+            label: "Income received",
+            detail: since,
+            icon: "income",
+            value: income,
+            onChange: setIncome,
+          },
+          {
+            id: "pension-contributions",
+            label: "Pension paid from cash",
+            detail: "Contributions you paid yourself",
+            icon: "plus",
+            value: pensionCash,
+            onChange: setPensionCash,
+          },
+        ];
+    const replaced = existing?.capturedAt ?? existing?.updatedAt;
+    return (
+      <UpdateBalances
+        title={mode === "current" ? "Update balances" : "Correct snapshot"}
+        subtitle={
+          mode === "correction"
+            ? `${formatMonth(month(period))} · saved as a new revision`
+            : existing && replaced
+              ? `${formatMonth(month(period)).split(" ")[0]} · replaces your ${new Date(replaced).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })} snapshot`
+              : formatMonth(month(period))
+        }
+        rows={entries}
+        balances={balances}
+        onBalance={(id, value) => setBalances((current) => ({ ...current, [id]: value }))}
+        fixed={{
+          title: mode === "current" ? "Synced automatically" : "Kept as recorded",
+          note:
+            mode === "current"
+              ? "Fetched fresh when you record, so these may differ slightly."
+              : "Corrections do not fetch new balances or prices.",
+          rows: fixedRows,
+        }}
+        extras={{ title: "This month", fields }}
+        notice={
+          hasManualInvestments ? (
+            <Alert severity="info">
+              This interval includes manually tracked investments. Net worth will be saved, but
+              savings and spending metrics will be unavailable.
+            </Alert>
+          ) : undefined
+        }
+        notes={notes}
+        onNotes={setNotes}
+        baseTotal={sumMoney(fixedRows.map((row) => row.value ?? pence(0)))}
+        previousTotal={previous ? { value: previous.total, month: previous.month } : null}
+        error={save.isError ? errorMessage(save.error) : ""}
+        saving={save.isPending}
+        submitLabel={mode === "current" ? "Record snapshot" : "Save correction"}
+        onSubmit={() => save.mutate()}
+        onClose={onClose}
+      />
+    );
+  }
   return (
     <Dialog open fullWidth maxWidth="sm" onClose={save.isPending ? undefined : onClose}>
       <Box
@@ -169,13 +289,7 @@ export function SnapshotDialog({
           save.mutate();
         }}
       >
-        <DialogTitle>
-          {mode === "current"
-            ? "Record snapshot"
-            : mode === "historical"
-              ? "Monthly totals"
-              : "Correct snapshot"}
-        </DialogTitle>
+        <DialogTitle>Monthly totals</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
             {(save.isError || localError) && (
@@ -186,7 +300,7 @@ export function SnapshotDialog({
               type="month"
               value={period}
               onChange={(event) => selectMonth(event.target.value)}
-              disabled={mode !== "historical" || !!initial}
+              disabled={!!initial}
               required
               slotProps={{ inputLabel: { shrink: true } }}
               size="small"
@@ -207,81 +321,20 @@ export function SnapshotDialog({
                 </Typography>
               </Alert>
             )}
-            {mode === "historical" ? (
-              <>
-                <MoneyField
-                  label="Net cash (including debts)"
-                  value={cash}
-                  onChange={setCash}
-                  required
-                />
-                <MoneyField
-                  label="Investments"
-                  value={investments}
-                  onChange={setInvestments}
-                  required
-                />
-                <MoneyField label="Pensions" value={pensions} onChange={setPensions} required />
-              </>
-            ) : (
-              <>
-                <SnapshotBalancesTable
-                  density="compact"
-                  rows={rows}
-                  balances={balances}
-                  onChange={(id, value) => setBalances((current) => ({ ...current, [id]: value }))}
-                  preferences={data.preferences.find((item) => item.id === "accounts")?.preferences}
-                  previousBalance={priorBalance}
-                  disabled={save.isPending}
-                />
-                {mode === "current" &&
-                  (data.connections.length > 0 ||
-                    data.accounts.some(
-                      (account) => !account.archived && !hasManualBalance(account),
-                    )) && (
-                    <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-                      Connected account balances will be fetched when you record.
-                    </Typography>
-                  )}
-                {mode === "correction" && initial && initial.investments.length > 0 && (
-                  <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-                    Recorded automated investments:{" "}
-                    {formatGbp(sumMoney(initial.investments.map((investment) => investment.total)))}
-                    . Corrections do not fetch new prices.
-                  </Typography>
-                )}
-                {hasManualInvestments ? (
-                  <Alert severity="info">
-                    This interval includes manually tracked investments. Net worth will be saved,
-                    but savings and spending metrics will be unavailable.
-                  </Alert>
-                ) : (
-                  <Box sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
-                    <Typography component="h3" sx={{ fontSize: 14, mb: 1 }}>
-                      Savings inputs
-                    </Typography>
-                    <Typography color="text.secondary" sx={{ fontSize: 12, mb: 2 }}>
-                      {previousReading
-                        ? `Since ${new Date(previousReading).toLocaleDateString("en-GB", { timeZone: "Europe/London" })}`
-                        : "Savings metrics need a previous recorded balance reading."}
-                    </Typography>
-                    <Stack spacing={2.5}>
-                      <MoneyField
-                        label="Income received in this interval"
-                        helperText="Prefilled from your monthly budget. Confirm the income actually received over this interval."
-                        value={income}
-                        onChange={setIncome}
-                      />
-                      <MoneyField
-                        label="Pension contributions paid from cash"
-                        value={pensionCash}
-                        onChange={setPensionCash}
-                      />
-                    </Stack>
-                  </Box>
-                )}
-              </>
-            )}
+            <MoneyField
+              label="Net cash (including debts)"
+              value={cash}
+              onChange={setCash}
+              required
+              allowNegative
+            />
+            <MoneyField
+              label="Investments"
+              value={investments}
+              onChange={setInvestments}
+              required
+            />
+            <MoneyField label="Pensions" value={pensions} onChange={setPensions} required />
             <TextField
               label="Notes"
               multiline
@@ -297,7 +350,7 @@ export function SnapshotDialog({
             Cancel
           </Button>
           <Button type="submit" variant="contained" loading={save.isPending}>
-            {mode === "current" ? "Record snapshot" : "Save month"}
+            Save month
           </Button>
         </DialogActions>
       </Box>

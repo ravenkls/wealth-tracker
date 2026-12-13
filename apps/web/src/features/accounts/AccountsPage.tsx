@@ -122,7 +122,7 @@ function AccountDialog({
                   </MenuItem>
                 ))}
             </TextField>
-            <MoneyField label="Value" value={value} onChange={setValue} />
+            <MoneyField label="Value" value={value} onChange={setValue} allowNegative />
           </Stack>
         </DialogContent>
         <DialogActions>

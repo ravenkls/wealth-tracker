@@ -32,6 +32,7 @@ export function TimelineChart({
   percent = false,
   detailKey = "detail",
   empty = "No recorded values in this range.",
+  height = 280,
 }: {
   readonly points: TimePoint[];
   readonly currency?: string;
@@ -41,12 +42,13 @@ export function TimelineChart({
   readonly percent?: boolean;
   readonly detailKey?: string;
   readonly empty?: string;
+  readonly height?: number;
 }) {
   if (!points.some((point) => series.some((item) => typeof point[item.key] === "number")))
     return <ChartEmpty>{empty}</ChartEmpty>;
   return (
     <>
-      <Box sx={{ height: 280, minWidth: 0 }}>
+      <Box sx={{ height, minWidth: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={points}

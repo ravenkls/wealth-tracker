@@ -4,7 +4,7 @@ import type { HistoryRange } from "@wealth/domain";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { RangeControl } from "../../components/charts/RangeControl";
-import { colors, historyPoints } from "../../components/charts/chartData";
+import { colors, historyPoints, savingsPoints } from "../../components/charts/chartData";
 import type { AppData } from "../../lib/data";
 const components = [
   { key: "cash", name: "Cash", color: colors.cash },
@@ -15,6 +15,7 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
   const [range, setRange] = useState<HistoryRange>("1Y"),
     [selected, setSelected] = useState(["cash", "investments", "pensions"]);
   const points = historyPoints(data.snapshots, range, data.currentMonth);
+  const savings = savingsPoints(data, range);
   return (
     <>
       <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
@@ -71,6 +72,34 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
             empty="Save at least two months to compare changes."
           />
         </ChartFrame>
+        {savings.some((point) => point.saved !== null) && (
+          <>
+            <ChartFrame
+              title="Saved between readings"
+              subtitle="Reading intervals, shown in the ending snapshot month, excluding pensions"
+            >
+              <TimelineChart
+                points={savings}
+                series={[
+                  { key: "saved", name: "Saved", color: colors.saved, type: "bar", signed: true },
+                ]}
+              />
+            </ChartFrame>
+            <ChartFrame
+              title="Savings rate"
+              subtitle="Savings as a share of income between readings"
+            >
+              <TimelineChart
+                points={savings}
+                percent
+                series={[
+                  { key: "rate", name: "Savings rate", color: colors.investments, type: "line" },
+                ]}
+                empty="No positive-income intervals in this range."
+              />
+            </ChartFrame>
+          </>
+        )}
       </Box>
     </>
   );

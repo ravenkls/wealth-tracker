@@ -3,8 +3,9 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { backgroundApi } from "../../lib/api";
 
 // The ledger is paginated server-side; fetch every page so analysis covers the whole range.
-export function useLedger(range: { from: string; to: string }) {
+export function useLedger(range: { from: string; to: string }, enabled = true) {
   const query = useInfiniteQuery({
+    enabled,
     queryKey: ["transaction-ledger", range.from, range.to],
     queryFn: ({ pageParam }) =>
       backgroundApi.analysis.ledger.query({

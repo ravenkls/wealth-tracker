@@ -25,8 +25,9 @@ import { Icon } from "../../components/Icon";
 import { api, backgroundApi } from "../../lib/api";
 import { errorMessage } from "../../lib/data";
 
-export function useCategories() {
+export function useCategories(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["purchase-categories"],
     queryFn: async () => {
       const status = await backgroundApi.categories.status.query();

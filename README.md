@@ -29,18 +29,18 @@ React and the API run on the host. Only DynamoDB runs in Docker, bound to loopba
 
 ## App behaviour
 
-- **Overview** displays saved balances and monthly history, never a mixture of saved cash and freshly priced investments.
+- **Overview** is a dashboard of what changed. Recorded net worth sits beside a ranked "Worth knowing" feed built from recorded readings, the budget and analysed bank transactions. With Endute connected it shows this month's spending pace, money left to spend, budget health, payments due in the next 14 days, top categories and the largest payments. Wealth widgets cover the accounts that moved most, investment holdings and their price movement, the emergency fund and goals, and recent savings. Every widget links to the page holding the detail. Net worth figures come from saved balances, never a mixture of saved cash and freshly priced investments.
 - **Accounts** manages generic cash/debt and pension accounts with inline autosaved names/working balances, Trading 212 connections and current holdings. Enter debts as negative cash balances. Archiving or disconnecting preserves history.
 - **Analysis** is enabled with Endute Connect. It analyses up to two years of imported bank transactions: month overview with pace against a typical month and plain-language highlights, monthly trends and category heatmap, budget history, a category explorer, merchants, detected recurring payments and price rises, spending patterns and unusual payments, plus the paginated transaction list with exclusion. Production imports run every five minutes; local imports run while the API is running.
 - **Budget** autosaves valid edits and contains pay-frequency conversion, monthly/annual expenses, saving allocations, account funding instructions, the dynamic cash/investment split and goal settings. It never moves money.
 - **Record snapshot** opens a modal. One action fetches connected investments and saves the current London calendar month. Failed valuations block saving and retain the form for retry. Replacing a saved month requires confirmation and retains its previous revision.
-- **History** supports past monthly totals, inline autosaved corrections and revision inspection. Corrections preserve captured investment values. Stale writes are rejected, and identical snapshot retries return their original result.
+- **History** supports past monthly totals, inline autosaved corrections and revision inspection, with charts of net worth components, savings between readings and savings rate. Corrections preserve captured investment values. Stale writes are rejected, and identical snapshot retries return their original result.
 - **Savings estimates** use actual UTC intervals between recorded balance readings, confirmed income and complete Trading 212 cash history. Pensions are excluded from the savings rate; pension payments from cash are removed from inferred spending. Missing or ambiguous inputs produce unavailable metrics, never invented zero flows. Historical totals can contribute once reading dates, consistent account coverage and interval income have been supplied; otherwise they remain unavailable.
 - **Tables** support grouping, sorting and draggable columns. Accounts and budget rows can be dragged when grouping/sorting is cleared; History stays sortable by month/value. Table preferences sync to your account. Text/money cells commit on blur or Enter; Escape cancels. Working balances remain separate from recorded monthly net worth.
 - **Connect assistant** issues revocable access tokens for the MCP endpoint at `/mcp`, so Claude or another MCP client can read the tracker and, with a read and write token, edit it. See [assistant access](docs/mcp.md).
 - **History refresh** advances in bounded, rate-limited requests while the app is visible. Closing the app pauses it; reopening resumes from saved cursors. It does not keep the login session alive.
 
-The development panel offers an explicitly labelled sample dashboard. Sample data does not enter the database; preview modules are excluded from production builds.
+The development panel offers an explicitly labelled sample dashboard, which still shows the original mockup layout rather than the current Overview. Sample data does not enter the database; preview modules are excluded from production builds.
 
 ## Commands
 

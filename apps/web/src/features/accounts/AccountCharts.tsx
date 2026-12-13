@@ -35,12 +35,10 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
     });
   working.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   // Bars are coloured by what the account is, so say which colour is which.
-  const key = [
-    ...(["cash", "investments", "pensions"] as const)
-      .filter((asset) => working.some((row) => row.asset === asset && row.value >= 0))
-      .map((asset) => ({ name: assetLabels[asset], color: colors[asset] })),
-    ...(working.some((row) => row.value < 0) ? [{ name: "Owed", color: colors.negative }] : []),
-  ];
+  const key = (["cash", "investments", "pensions"] as const)
+    .filter((asset) => working.some((row) => row.asset === asset && row.value >= 0))
+    .map((asset) => ({ name: assetLabels[asset], color: colors[asset] }));
+
   const holdingColors = distinctCategoryColors(
     connection?.valuation.positions.map((position) => position.ticker) ?? [],
   );
@@ -90,7 +88,11 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
             ))}
           </Box>
         )}
-        <BreakdownChart points={working} empty="Enter account balances to compare them here." />
+        <BreakdownChart
+          points={working}
+          groups={{ positive: "Held", negative: "Owed" }}
+          empty="Enter account balances to compare them here."
+        />
         {missing > 0 && (
           <Typography color="text.secondary" sx={{ fontSize: 12, mt: 1 }}>
             {missing} {missing === 1 ? "account has" : "accounts have"} no balance yet.

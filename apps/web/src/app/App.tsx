@@ -33,6 +33,7 @@ import type { AppData } from "../lib/data";
 import { AppShell } from "./AppShell";
 import { api } from "../lib/api";
 const Preview = import.meta.env.DEV ? lazy(() => import("../development/Preview")) : null;
+const Prototypes = import.meta.env.DEV ? lazy(() => import("../prototypes/Prototypes")) : null;
 const DevelopmentPanel = import.meta.env.DEV
   ? lazy(() => import("../development/DevelopmentPanel"))
   : null;
@@ -66,6 +67,12 @@ export function App() {
       setError("Sign-out failed. Try again.");
     }
   }
+  if (Prototypes && pathname.startsWith("/prototypes"))
+    return (
+      <Suspense>
+        <Prototypes />
+      </Suspense>
+    );
   if (session.isPending)
     return (
       <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>

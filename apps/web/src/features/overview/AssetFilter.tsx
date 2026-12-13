@@ -17,6 +17,8 @@ export function AssetFilter({
       <Select
         multiple
         inputProps={{ "aria-label": "Net-worth assets" }}
+        // Sized to sit beside the range buttons on a phone without clipping its label.
+        sx={{ "& .MuiSelect-select": { fontSize: 14, pl: 1.5 } }}
         value={value}
         onChange={(event) => {
           const next =

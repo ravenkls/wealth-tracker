@@ -61,7 +61,13 @@ export function HistoryPage({ data }: { readonly data: AppData }) {
             value: (row) => row.month,
             render: (row) => formatMonth(row.month),
           },
-          { id: "year", label: "Year", value: (row) => row.month.slice(0, 4), groupable: true },
+          {
+            id: "year",
+            label: "Year",
+            value: (row) => row.month.slice(0, 4),
+            groupable: true,
+            mobile: "hidden",
+          },
           ...(["cash", "investmentTotal", "pensions"] as const).map((field) => ({
             id: field,
             label:
@@ -84,6 +90,7 @@ export function HistoryPage({ data }: { readonly data: AppData }) {
           })),
           {
             id: "total",
+            mobile: "value",
             label: "Net worth",
             align: "right",
             value: (row) => row.total,
@@ -98,7 +105,7 @@ export function HistoryPage({ data }: { readonly data: AppData }) {
           {
             id: "notes",
             label: "Notes",
-            minWidth: 260,
+            minWidth: 200,
             value: (row) => row.notes,
             render: (row) => (
               <EditableCell
@@ -198,26 +205,31 @@ function SnapshotDetails({
               key={balance.accountId}
               sx={{ justifyContent: "space-between", alignItems: "center", gap: 2 }}
             >
-              <Typography color="text.secondary" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              <Typography
+                color="text.secondary"
+                sx={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}
+              >
                 {balance.name}
               </Typography>
               {balance.automation ? (
                 <Typography>{formatGbp(balance.balance)}</Typography>
               ) : (
-                <EditableCell
-                  numeric
-                  signed
-                  label={balance.name + " recorded balance"}
-                  value={moneyInput(balance.balance)}
-                  disabled={disabled}
-                  onCommit={(value) =>
-                    onCorrect({
-                      field: "balance",
-                      accountId: balance.accountId,
-                      value: readMoney(value, balance.name),
-                    })
-                  }
-                />
+                <Box sx={{ flexShrink: 0 }}>
+                  <EditableCell
+                    numeric
+                    signed
+                    label={balance.name + " recorded balance"}
+                    value={moneyInput(balance.balance)}
+                    disabled={disabled}
+                    onCommit={(value) =>
+                      onCorrect({
+                        field: "balance",
+                        accountId: balance.accountId,
+                        value: readMoney(value, balance.name),
+                      })
+                    }
+                  />
+                </Box>
               )}
             </Stack>
           ))}
@@ -287,11 +299,19 @@ function SnapshotDetails({
               {metrics?.reason}
             </Typography>
           )}
-          {snapshot.notes && (
-            <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-              {snapshot.notes}
+          <Box>
+            <Typography color="text.secondary" sx={{ fontSize: 12, mb: 0.5 }}>
+              Notes
             </Typography>
-          )}
+            <EditableCell
+              multiline
+              label={snapshot.month + " notes"}
+              placeholder="Add a note"
+              value={snapshot.notes}
+              disabled={disabled}
+              onCommit={(value) => onCorrect({ field: "notes", value })}
+            />
+          </Box>
           <Typography color="text.secondary" sx={{ fontSize: 12 }}>
             Updated {new Date(snapshot.updatedAt).toLocaleString("en-GB")}: Revision{" "}
             {snapshot.version}

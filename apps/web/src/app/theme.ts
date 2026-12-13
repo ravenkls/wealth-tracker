@@ -92,7 +92,9 @@ function createAppTheme(mode: ThemeMode) {
             "--chart-border": border,
             "--chart-hover": dark ? "#ffffff08" : "#17201c08",
             "--chart-total": text,
-            "--series-other": dark ? "#5d6470" : "#a9aea8",
+            // Two neutrals: "everything else" recedes further than "uncategorised".
+            "--series-other": dark ? "#4a5059" : "#c6c9c3",
+            "--series-none": dark ? "#868d99" : "#8f958f",
             ...seriesVariables,
           },
           "*": {
@@ -149,8 +151,13 @@ function createAppTheme(mode: ThemeMode) {
           outlined: {
             borderColor: divider,
             borderRadius: 20,
+            "--paper-bg": surface,
             // An outlined panel inside another is a sub-section, not a second card.
-            "& .MuiPaper-outlined": { borderRadius: 14, backgroundColor: inset },
+            "& .MuiPaper-outlined": {
+              borderRadius: 14,
+              backgroundColor: inset,
+              "--paper-bg": inset,
+            },
           },
           elevation: { border: `1px solid ${border}` },
         },

@@ -188,23 +188,25 @@ export function TransactionList({
                 </Typography>
               </Stack>
             </Box>
-            {aside?.(row)}
-            <Typography
-              sx={{
-                fontSize: 13,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-                color: row.excluded
-                  ? "text.disabled"
-                  : row.amount > 0
-                    ? "success.main"
-                    : "text.primary",
-                textDecoration: row.excluded ? "line-through" : "none",
-              }}
-            >
-              {row.amount > 0 ? "+" : ""}
-              {chartMoney(row.amount, row.currency)}
-            </Typography>
+            <Stack sx={{ alignItems: "flex-end", gap: 0.25, flexShrink: 0 }}>
+              <Typography
+                sx={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  color: row.excluded
+                    ? "text.disabled"
+                    : row.amount > 0
+                      ? "success.main"
+                      : "text.primary",
+                  textDecoration: row.excluded ? "line-through" : "none",
+                }}
+              >
+                {row.amount > 0 ? "+" : ""}
+                {chartMoney(row.amount, row.currency)}
+              </Typography>
+              {aside?.(row)}
+            </Stack>
             <IconButton
               size="small"
               aria-label={`More actions for ${row.description}`}

@@ -143,6 +143,7 @@ export function MerchantsTab({
           },
           {
             id: "category",
+            mobile: "meta",
             label: "Category",
             minWidth: 150,
             groupable: true,
@@ -163,12 +164,19 @@ export function MerchantsTab({
           },
           {
             id: "total",
+            mobile: "value",
             label: "Total",
             align: "right",
             value: (row) => row.total,
             render: (row) => <Box sx={{ fontWeight: 600 }}>{money(row.total)}</Box>,
           },
-          { id: "visits", label: "Payments", align: "right", value: (row) => row.count },
+          {
+            id: "visits",
+            mobile: "hidden",
+            label: "Payments",
+            align: "right",
+            value: (row) => row.count,
+          },
           {
             id: "average",
             label: "Avg payment",
@@ -178,6 +186,7 @@ export function MerchantsTab({
           },
           {
             id: "months",
+            mobile: "hidden",
             label: "Months",
             align: "right",
             value: (row) => row.monthCount,
@@ -192,6 +201,7 @@ export function MerchantsTab({
           },
           {
             id: "trend",
+            mobile: "hidden",
             label: "Trend",
             sortable: false,
             value: () => null,

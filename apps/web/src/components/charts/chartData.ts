@@ -13,6 +13,7 @@ import type { AppData } from "../../lib/data";
 // Series colours are CSS variables so each theme supplies its own checked steps.
 const slot = (index: number) => `var(--series-${index})`;
 export const otherColor = "var(--series-other)";
+export const uncategorisedColor = "var(--series-none)";
 export const colors = {
   cash: slot(1),
   pensions: slot(4),

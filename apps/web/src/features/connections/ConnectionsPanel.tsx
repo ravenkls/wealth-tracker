@@ -167,6 +167,7 @@ export function ConnectionsPanel({
             { id: "type", label: "Type", groupable: true, value: (row) => row.type },
             {
               id: "value",
+              mobile: "value",
               label: "Value",
               align: "right",
               value: (row) => row.total,
@@ -178,10 +179,18 @@ export function ConnectionsPanel({
             },
             {
               id: "valued",
+              mobile: "hidden",
               label: "Last updated",
               value: (row) => row.fetchedAt,
               render: (row) =>
-                row.fetchedAt ? new Date(row.fetchedAt).toLocaleString("en-GB") : "—",
+                row.fetchedAt
+                  ? new Date(row.fetchedAt).toLocaleString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "—",
             },
             {
               id: "history",

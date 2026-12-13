@@ -1,4 +1,4 @@
-import { otherColor, tint } from "../../components/charts/chartData";
+import { tint, uncategorisedColor } from "../../components/charts/chartData";
 const colours = Array.from({ length: 16 }, (_, index) => `var(--series-${index + 1})`);
 // Colours follow the user's category order so the first sixteen never collide.
 const assigned = new Map<string, string>();
@@ -7,7 +7,7 @@ export function assignCategoryColours(ids: readonly string[]) {
   ids.forEach((id, index) => assigned.set(id, colours[index % colours.length]!));
 }
 export function categoryColour(id: string | null | undefined) {
-  if (!id || id === "uncategorised") return otherColor;
+  if (!id || id === "uncategorised") return uncategorisedColor;
   const known = assigned.get(id);
   if (known) return known;
   let hash = 0;

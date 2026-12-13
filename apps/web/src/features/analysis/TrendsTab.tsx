@@ -256,16 +256,18 @@ function Heatmap({
                           sx={{
                             borderRadius: 1,
                             py: 0.9,
+                            // Shades stop short of solid so the figure stays readable on every step.
                             bgcolor: covered
                               ? alpha(
                                   theme.palette.primary.main,
-                                  value ? 0.08 + (value / peak) * 0.72 : 0.03,
+                                  value
+                                    ? 0.07 +
+                                        (value / peak) *
+                                          (theme.palette.mode === "dark" ? 0.41 : 0.48)
+                                    : 0.03,
                                 )
                               : "transparent",
-                            color:
-                              value / peak > 0.55
-                                ? theme.palette.primary.contrastText
-                                : "text.secondary",
+                            color: "text.primary",
                             whiteSpace: "nowrap",
                           }}
                         >

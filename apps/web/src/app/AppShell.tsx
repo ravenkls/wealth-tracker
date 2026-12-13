@@ -241,7 +241,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
           sx={{
             mx: "auto",
             maxWidth: 1600,
-            px: { xs: 2, sm: 3, lg: 6 },
+            px: { xs: 2, sm: 3, lg: 4, xl: 6 },
             pt: { xs: 2.5, md: 4 },
             pb: {
               xs: `calc(${tabBarHeight + 40}px + env(safe-area-inset-bottom))`,

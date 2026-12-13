@@ -105,15 +105,25 @@ export function StatTile({
       {loading ? (
         <Skeleton width="75%" height={35} />
       ) : (
-        <Stack direction="row" sx={{ alignItems: "end", justifyContent: "space-between", gap: 1 }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "end",
+            justifyContent: "space-between",
+            columnGap: 1,
+            rowGap: 0.5,
+            // A sparkline that will not fit beside the figure drops below it.
+            flexWrap: "wrap",
+          }}
+        >
           <Typography
             sx={{
               mt: 0.75,
               fontSize: { xs: 20, sm: 24 },
-              fontWeight: 600,
+              fontWeight: 650,
               letterSpacing: "-.5px",
               color: colour ?? "text.primary",
-              overflowWrap: "anywhere",
+              whiteSpace: "nowrap",
             }}
           >
             {value}

@@ -12,6 +12,7 @@ export function EditableCell({
   numeric = false,
   signed = false,
   multiline = false,
+  placeholder,
 }: {
   readonly value: string;
   readonly label: string;
@@ -22,6 +23,7 @@ export function EditableCell({
   /** A numeric cell that may hold a negative amount. */
   readonly signed?: boolean;
   readonly multiline?: boolean;
+  readonly placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
@@ -47,6 +49,7 @@ export function EditableCell({
   return (
     <TextField
       value={draft}
+      {...(placeholder ? { placeholder } : {})}
       size="small"
       variant="standard"
       fullWidth={!numeric}
@@ -99,7 +102,7 @@ export function EditableCell({
         },
       }}
       sx={{
-        minWidth: numeric ? 120 : options ? 140 : 180,
+        minWidth: numeric ? 120 : options ? 112 : 150,
         ...(numeric
           ? {
               width: 150,

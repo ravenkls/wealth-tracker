@@ -7,6 +7,7 @@ import type { MonzoService } from "./application/monzo-service";
 import { MonzoError } from "./integrations/monzo";
 import type { AccessTokenService } from "./auth/access-tokens";
 import { initTRPC, TRPCError } from "@trpc/server";
+import Decimal from "decimal.js";
 import { z } from "zod";
 import { netWorthAssets } from "@wealth/domain";
 import type { Profile } from "./storage/entities";
@@ -46,6 +47,14 @@ const transactionPageInput = z
         Date.parse(input.to) - Date.parse(input.from) <= 366 * 86400000),
     "Choose a date range of up to one year.",
   );
+const transactionListInput = z
+  .object({ cursor: z.string().max(2000).optional(), from: z.iso.date(), to: z.iso.date() })
+  .refine(
+    (input) =>
+      input.from <= input.to && Date.parse(input.to) - Date.parse(input.from) <= 366 * 86400000,
+    "Choose a date range of up to one year.",
+  );
+const monthRangeInput = z.object({ from: period.optional(), to: period.optional() });
 const ledgerInput = z
   .object({ cursor: z.string().max(2000).optional(), from: z.iso.date(), to: z.iso.date() })
   .refine(
@@ -55,8 +64,15 @@ const ledgerInput = z
   );
 export interface ApiContext {
   readonly sessionHash?: string;
-  readonly user: { userId: string; profile: Profile } | null;
+  // An access token identifies its owner without loading their profile.
+  readonly user: { userId: string; profile?: Profile } | null;
   readonly trustedOrigin: boolean;
+}
+export interface ApiMeta {
+  // Tagging a procedure exposes it as an MCP tool, described to the assistant by this text.
+  // Queries are offered to every access token and mutations to read-and-write tokens only.
+  // Never tag token management or a procedure that takes provider credentials.
+  readonly mcp?: string;
 }
 export interface ApiDependencies {
   readonly tokens?: Pick<AccessTokenService, "list" | "create" | "revoke">;
@@ -99,11 +115,14 @@ export interface ApiDependencies {
   >;
   readonly snapshots: Pick<SnapshotService, "record" | "historical" | "correct" | "inlineCorrect">;
 }
-const t = initTRPC.context<ApiContext>().create({
-  errorFormatter({ shape }) {
-    return { ...shape, data: { ...shape.data, stack: undefined } };
-  },
-});
+const t = initTRPC
+  .context<ApiContext>()
+  .meta<ApiMeta>()
+  .create({
+    errorFormatter({ shape }) {
+      return { ...shape, data: { ...shape.data, stack: undefined } };
+    },
+  });
 export const publicProcedure = t.procedure;
 export const protectedProcedure = t.procedure.use(({ ctx, next, type }) => {
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to continue." });
@@ -163,7 +182,7 @@ export function createRouter(d: ApiDependencies) {
       database: (await d.isDatabaseReady()) ? ("ready" as const) : ("unavailable" as const),
     })),
     session: publicProcedure.query(({ ctx }) =>
-      ctx.user ? { name: ctx.user.profile.name, email: ctx.user.profile.email } : null,
+      ctx.user?.profile ? { name: ctx.user.profile.name, email: ctx.user.profile.email } : null,
     ),
     bootstrap: protectedProcedure.query(({ ctx }) =>
       run(async () => ({
@@ -172,15 +191,43 @@ export function createRouter(d: ApiDependencies) {
       })),
     ),
     appearance: router({
-      get: protectedProcedure.query(({ ctx }) => run(() => d.wealth.appearance(ctx.user.userId))),
+      get: protectedProcedure
+        .meta({ mcp: "The app colour mode (dark or light) and its version." })
+        .query(({ ctx }) => run(() => d.wealth.appearance(ctx.user.userId))),
       save: protectedProcedure
+        .meta({
+          mcp: "Set the app colour mode. expectedVersion is the version from appearance_get.",
+        })
         .input(z.object({ mode: z.enum(["dark", "light"]), expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => d.wealth.saveAppearance(ctx.user.userId, input.mode, input.expectedVersion)),
         ),
     }),
     overview: router({
+      get: protectedProcedure
+        .meta({
+          mcp: "Current position: manual accounts with working balances, investment and bank connections, the latest recorded monthly snapshot, the months that have snapshots, the budget summary, savings projections and the Overview page settings. Start here: the ids and versions other tools need come from this.",
+        })
+        .query(({ ctx }) =>
+          run(async () => {
+            const data = await d.wealth.bootstrap(ctx.user.userId);
+            return {
+              currentMonth: currentMonth(new Date()),
+              accounts: data.accounts,
+              connections: data.connections,
+              bankConnections: data.bankConnections,
+              latestSnapshot: data.snapshots.at(-1) ?? null,
+              recordedMonths: data.snapshots.map((snapshot) => snapshot.month),
+              budgetSummary: data.budgetSummary,
+              projections: data.projections,
+              overview: data.overview,
+            };
+          }),
+        ),
       save: protectedProcedure
+        .meta({
+          mcp: "Choose which asset classes (cash, investments, pensions) count towards the net worth shown on the Overview page. Send the full list.",
+        })
         .input(
           z.object({
             netWorthAssets: z
@@ -195,7 +242,15 @@ export function createRouter(d: ApiDependencies) {
         .mutation(({ ctx, input }) => run(() => d.wealth.saveOverview(ctx.user.userId, input))),
     }),
     preferences: router({
+      list: protectedProcedure
+        .meta({ mcp: "Saved table layouts in the app, each with its id and version." })
+        .query(({ ctx }) =>
+          run(async () => (await d.wealth.bootstrap(ctx.user.userId)).preferences),
+        ),
       save: protectedProcedure
+        .meta({
+          mcp: "Save the layout of one table in the app (column order, row order, grouping, sorting). expectedVersion is that table's version from preferences_list, or 0 if it has none.",
+        })
         .input(preferencesInput)
         .mutation(({ ctx, input }) =>
           run(() =>
@@ -210,39 +265,95 @@ export function createRouter(d: ApiDependencies) {
     }),
     accounts: router({
       save: protectedProcedure
+        .meta({
+          mcp: 'Create a manual account (new UUID as id, expectedVersion 0) or update one (its current version). Sends the whole account: name, kind, archived and optionally workingBalance in pence; omit workingBalance to keep it. Debts are kind "debt" with a negative balance. Only cash and debt can be switched after creation. An account synced from a bank connection cannot be edited here. Archive instead of deleting; history is preserved.',
+        })
         .input(accountInput)
         .mutation(({ ctx, input }) => run(() => d.wealth.saveAccount(ctx.user.userId, input))),
       rename: protectedProcedure
+        .meta({
+          mcp: "Rename any account, including one synced from a bank connection. expectedVersion is the account's current version.",
+        })
         .input(renameAccountInput)
         .mutation(({ ctx, input }) => run(() => d.wealth.renameAccount(ctx.user.userId, input))),
     }),
     budget: router({
+      get: protectedProcedure
+        .meta({
+          mcp: 'The budget plan with its version, the calculated summary, and "budgetTargets": the account and connection ids a budget line may use as destinationId.',
+        })
+        .query(({ ctx }) =>
+          run(async () => {
+            const data = await d.wealth.bootstrap(ctx.user.userId);
+            return {
+              budget: data.budget,
+              budgetSummary: data.budgetSummary,
+              budgetTargets: data.budgetTargets,
+            };
+          }),
+        ),
       save: protectedProcedure
+        .meta({
+          mcp: "Replace the whole budget plan. Read budget_get first, change what is needed and send the complete plan back with its version as expectedVersion (0 if there is no budget yet); anything omitted is reset to its default. Line ids are UUIDs; destinationId must be one of budgetTargets or null.",
+        })
         .input(budgetInput)
         .mutation(({ ctx, input }) =>
           run(() => d.wealth.saveBudget(ctx.user.userId, input.plan, input.expectedVersion)),
         ),
     }),
     snapshots: router({
+      list: protectedProcedure
+        .meta({
+          mcp: "Recorded monthly net-worth snapshots (cash, investments, pensions, per-account balances, notes) with the inferred savings metrics for each month. Optionally limit to a range of months.",
+        })
+        .input(monthRangeInput)
+        .query(({ ctx, input }) =>
+          run(async () => {
+            const data = await d.wealth.bootstrap(ctx.user.userId);
+            const within = (month: string) =>
+              (!input.from || month >= input.from) && (!input.to || month <= input.to);
+            return {
+              snapshots: data.snapshots.filter((snapshot) => within(snapshot.month)),
+              metrics: data.metrics.filter((metric) => within(metric.month)),
+            };
+          }),
+        ),
       inlineCorrect: protectedProcedure
+        .meta({
+          mcp: 'Change a single field of a recorded month. "notes" works on any snapshot; "balance" (with accountId) on a manual account in a live-recorded month; "cash", "investmentTotal" and "pensions" on historical-total months; "periodIncome" and "cashPensionContributions" on live-recorded months. expectedVersion is the snapshot\'s version. The previous revision is kept.',
+        })
         .input(inlineCorrectionInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.inlineCorrect(ctx.user.userId, input))),
 
       record: protectedProcedure
+        .meta({
+          mcp: "Record the current London calendar month. Supply a balance for every active manual account (those without automation, or with automation.unsynced); connected investments and synced bank accounts are fetched live. expectedVersion is the month's existing snapshot version, or 0. Replacing an existing month needs replaceConfirmed true, so ask the user first. Nothing is saved if any live valuation fails.",
+        })
         .input(currentSnapshotInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.record(ctx.user.userId, input))),
       historical: protectedProcedure
+        .meta({
+          mcp: "Record totals for a month before the current one: cash, investments and pensions in pence. expectedVersion is the month's existing snapshot version, or 0. Replacing an existing month needs replaceConfirmed true, so ask the user first.",
+        })
         .input(historicalSnapshotInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.historical(ctx.user.userId, input))),
       correct: protectedProcedure
+        .meta({
+          mcp: "Correct a month that was recorded live: resend the balance of every manual account in that snapshot, plus notes, periodIncome and cashPensionContributions. Captured investment values are kept. Set replaceConfirmed true. The previous revision is kept.",
+        })
         .input(correctionInput)
         .mutation(({ ctx, input }) => run(() => d.snapshots.correct(ctx.user.userId, input))),
       revisions: protectedProcedure
+        .meta({ mcp: "Every saved revision of one month's snapshot, newest first." })
         .input(z.object({ month: period }))
         .query(({ ctx, input }) => run(() => d.wealth.revisions(ctx.user.userId, input.month))),
     }),
     analysis: router({
-      status: protectedProcedure.query(({ ctx }) => run(() => analysis().status(ctx.user.userId))),
+      status: protectedProcedure
+        .meta({
+          mcp: "State of the bank transaction import: per-account progress, last sync time and any error. Needs an Endute bank connection.",
+        })
+        .query(({ ctx }) => run(() => analysis().status(ctx.user.userId))),
       transactions: protectedProcedure
         .input(transactionPageInput.default({}))
         .query(({ ctx, input }) =>
@@ -273,6 +384,40 @@ export function createRouter(d: ApiDependencies) {
                   })),
           ),
         ),
+      list: protectedProcedure
+        .meta({
+          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs an Endute bank connection.",
+        })
+        .input(transactionListInput)
+        .query(({ ctx, input }) =>
+          run(async () => {
+            const page = await categorisation().list(
+              ctx.user.userId,
+              input.cursor,
+              { from: input.from, to: input.to },
+              200,
+            );
+            return {
+              transactions: page.rows.map((row) => ({
+                accountId: row.accountId,
+                transactionId: row.id,
+                date: row.booking_date,
+                amount: new Decimal(row.amount).times(100).toNumber(),
+                currency: row.currency,
+                merchant: row.merchant,
+                description: row.description,
+                account: row.accountName,
+                categoryId: row.classification?.categoryId ?? null,
+                category: row.customCategory,
+                categorisationStatus: row.categorisationStatus,
+                classificationVersion: row.classification?.version ?? 0,
+                excluded: row.excluded,
+                ...(row.sandbox ? { sandbox: true } : {}),
+              })),
+              nextCursor: page.nextCursor ?? null,
+            };
+          }),
+        ),
       ledger: protectedProcedure
         .input(ledgerInput)
         .query(({ ctx, input }) =>
@@ -284,26 +429,42 @@ export function createRouter(d: ApiDependencies) {
             ),
           ),
         ),
-      refresh: protectedProcedure.mutation(({ ctx }) =>
-        run(() => analysis().sync(ctx.user.userId)),
-      ),
+      refresh: protectedProcedure
+        .meta({
+          mcp: "Import new bank transactions from Endute now instead of waiting for the five-minute schedule. Returns the import state.",
+        })
+        .mutation(({ ctx }) => run(() => analysis().sync(ctx.user.userId))),
       exclude: protectedProcedure
+        .meta({
+          mcp: "Exclude one transaction from analysis and budgets (for example a transfer between own accounts), or include it again. accountId and transactionId come from analysis_list.",
+        })
         .input(z.object({ accountId: z.uuid(), transactionId: z.uuid(), excluded: z.boolean() }))
         .mutation(({ ctx, input }) => run(() => analysis().exclude(ctx.user.userId, input))),
     }),
     categories: router({
-      status: protectedProcedure.query(({ ctx }) =>
-        run(() => categorisation().status(ctx.user.userId)),
-      ),
+      status: protectedProcedure
+        .meta({
+          mcp: "The user's transaction categories (id, name, linked budget category) with their version, and the state of automatic categorisation. Needs an Endute bank connection.",
+        })
+        .query(({ ctx }) => run(() => categorisation().status(ctx.user.userId))),
       save: protectedProcedure
+        .meta({
+          mcp: "Replace the whole list of transaction categories. Send every category to keep (existing ids unchanged, new ones with a new UUID); a category left out is deleted. expectedVersion is the version from categories_status. recategorise true re-runs automatic categorisation of all transactions, which takes a while and uses the AI quota, so only set it when the user asks.",
+        })
         .input(categoriesInput)
         .mutation(({ ctx, input }) => run(() => categorisation().save(ctx.user.userId, input))),
       recategorise: protectedProcedure
+        .meta({
+          mcp: "Re-run automatic categorisation of every transaction against the current categories. Takes a while and uses the AI quota, so only do this when the user asks. expectedVersion is the version from categories_status.",
+        })
         .input(z.object({ expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => categorisation().recategorise(ctx.user.userId, input.expectedVersion)),
         ),
       assign: protectedProcedure
+        .meta({
+          mcp: "Assign a category to one transaction by hand, or pass categoryId null to clear the manual choice. A manual choice overrides rules and automatic categorisation. expectedVersion is the transaction's classificationVersion from analysis_list.",
+        })
         .input(
           z.object({
             accountId: z.uuid(),
@@ -315,13 +476,19 @@ export function createRouter(d: ApiDependencies) {
         .mutation(({ ctx, input }) => run(() => categorisation().manual(ctx.user.userId, input))),
     }),
     rules: router({
-      list: protectedProcedure.query(({ ctx }) =>
-        run(() => categorisation().rules(ctx.user.userId)),
-      ),
+      list: protectedProcedure
+        .meta({
+          mcp: "Rules that categorise or exclude transactions by merchant, optional description and direction. Each has an id and version.",
+        })
+        .query(({ ctx }) => run(() => categorisation().rules(ctx.user.userId))),
       save: protectedProcedure
+        .meta({
+          mcp: 'Categorise or exclude every transaction from a merchant, optionally narrowed by an exact description and by direction ("in", "out" or "any"). Saving a rule with the same merchant, description and direction replaces the existing one. Returns the rule id.',
+        })
         .input(ruleInput)
         .mutation(({ ctx, input }) => run(() => categorisation().saveRule(ctx.user.userId, input))),
       delete: protectedProcedure
+        .meta({ mcp: "Delete a transaction rule by the id and version from rules_list." })
         .input(z.object({ id: z.string().regex(/^[0-9a-f]{32}$/), expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => categorisation().deleteRule(ctx.user.userId, input.id, input.expectedVersion)),
@@ -340,9 +507,15 @@ export function createRouter(d: ApiDependencies) {
         )
         .mutation(({ ctx, input }) => run(() => endute().connect(ctx.user.userId, input))),
       refresh: protectedProcedure
+        .meta({
+          mcp: "Fetch the latest account list and balances from Endute for a bank connection. id is the bank connection id from overview_get.",
+        })
         .input(z.object({ id: identifier }))
         .mutation(({ ctx, input }) => run(() => endute().refresh(ctx.user.userId, input.id))),
       select: protectedProcedure
+        .meta({
+          mcp: "Choose which Endute accounts are tracked. externalIds is the full list to track; an account left out stops syncing and becomes a manual account. expectedVersion is the bank connection's version.",
+        })
         .input(
           z.object({ id: identifier, externalIds: z.array(identifier).max(80), expectedVersion }),
         )
@@ -352,6 +525,9 @@ export function createRouter(d: ApiDependencies) {
           ),
         ),
       disconnect: protectedProcedure
+        .meta({
+          mcp: "Disconnect Endute. Its API key is deleted, tracked accounts become manual accounts and history is kept; reconnecting needs the key entered in the app. Confirm with the user first. expectedVersion is the bank connection's version.",
+        })
         .input(z.object({ id: identifier, expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => endute().disconnect(ctx.user.userId, input.id, input.expectedVersion)),
@@ -370,9 +546,15 @@ export function createRouter(d: ApiDependencies) {
           run(() => monzo().start(ctx.user.userId, ctx.sessionHash ?? "", input)),
         ),
       refresh: protectedProcedure
+        .meta({
+          mcp: "Fetch the latest accounts, pots and balances from Monzo for a bank connection. id is the bank connection id from overview_get.",
+        })
         .input(z.object({ id: identifier }))
         .mutation(({ ctx, input }) => run(() => monzo().refresh(ctx.user.userId, input.id))),
       select: protectedProcedure
+        .meta({
+          mcp: "Choose which Monzo accounts and pots are tracked. externalIds is the full list to track; one left out stops syncing and becomes a manual account. expectedVersion is the bank connection's version.",
+        })
         .input(
           z.object({ id: identifier, externalIds: z.array(identifier).max(80), expectedVersion }),
         )
@@ -382,6 +564,9 @@ export function createRouter(d: ApiDependencies) {
           ),
         ),
       disconnect: protectedProcedure
+        .meta({
+          mcp: "Disconnect Monzo. Access is revoked, tracked accounts become manual accounts and history is kept; reconnecting must be done in the app. Confirm with the user first. expectedVersion is the bank connection's version.",
+        })
         .input(z.object({ id: identifier, expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => monzo().disconnect(ctx.user.userId, input.id, input.expectedVersion)),
@@ -401,6 +586,9 @@ export function createRouter(d: ApiDependencies) {
     }),
     connections: router({
       setDisplayMode: protectedProcedure
+        .meta({
+          mcp: "Show a Trading 212 connection as one account or as its individual holdings. expectedVersion is the connection's version.",
+        })
         .input(z.object({ id: identifier, displayMode: connectionDisplayMode, expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() =>
@@ -416,21 +604,31 @@ export function createRouter(d: ApiDependencies) {
         .input(connectionInput)
         .mutation(({ ctx, input }) => run(() => d.connections.connect(ctx.user.userId, input))),
       disconnect: protectedProcedure
+        .meta({
+          mcp: "Disconnect a Trading 212 connection. Its credentials are deleted and history is kept; reconnecting needs the API key entered in the app. Confirm with the user first. version is the connection's current version.",
+        })
         .input(z.object({ id: identifier, version: z.number().int().positive() }))
         .mutation(({ ctx, input }) =>
           run(() => d.connections.disconnect(ctx.user.userId, input.id, input.version)),
         ),
       refresh: protectedProcedure
+        .meta({ mcp: "Fetch the current value and holdings of a Trading 212 connection." })
         .input(z.object({ id: identifier }))
         .mutation(({ ctx, input }) =>
           run(() => d.connections.refreshValue(ctx.user.userId, input.id)),
         ),
       historyStart: protectedProcedure
+        .meta({
+          mcp: "Restart the import of a Trading 212 connection's cash history from the beginning. The import then advances with connections_history_step.",
+        })
         .input(z.object({ id: identifier }))
         .mutation(({ ctx, input }) =>
           run(() => d.connections.restartHistory(ctx.user.userId, input.id)),
         ),
       historyStep: protectedProcedure
+        .meta({
+          mcp: "Advance a Trading 212 cash-history import by one bounded, rate-limited step. Returns the connection; repeat until history.completedAt is set, waiting until history.retryAt when it is present.",
+        })
         .input(z.object({ id: identifier }))
         .mutation(({ ctx, input }) =>
           run(() => d.connections.advanceHistory(ctx.user.userId, input.id)),

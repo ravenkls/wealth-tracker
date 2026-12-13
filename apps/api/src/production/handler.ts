@@ -95,17 +95,15 @@ async function initialize() {
   const tokens = new AccessTokenService(
     new DynamoAccessTokenStore(documents, config.DYNAMODB_TABLE),
   );
-  const wealth = new WealthService(store);
-  const snapshots = new SnapshotService(store, provider, cipher, undefined, monzo, endute);
   const router = createRouter({
     tokens,
     monzo,
     endute,
     analysis,
     categorisation,
-    wealth,
+    wealth: new WealthService(store),
     connections: new ConnectionService(store, provider, cipher),
-    snapshots,
+    snapshots: new SnapshotService(store, provider, cipher, undefined, monzo, endute),
     isDatabaseReady: async () => {
       try {
         return (
@@ -125,7 +123,7 @@ async function initialize() {
     auth,
     router,
     handleAuth: createAuthRequestHandler(auth, config.APP_ORIGIN, monzo),
-    handleMcp: createMcpRequestHandler({ wealth, snapshots, analysis, categorisation }, tokens),
+    handleMcp: createMcpRequestHandler(router, tokens),
   };
 }
 let runtime: ReturnType<typeof initialize> | undefined;

@@ -67,23 +67,18 @@ const categorisation = new CategorisationService(
 const endute = new EnduteService(wealthStore, enduteClient, cipher);
 const handleAuth = createAuthHandler(auth, config.appOrigin, monzo);
 const tokens = new AccessTokenService(new DynamoAccessTokenStore(documents, config.tableName));
-const wealth = new WealthService(wealthStore);
-const snapshots = new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute);
-const handleMcp = createMcpHandler(
-  createMcpRequestHandler({ wealth, snapshots, analysis, categorisation }, tokens),
-  config.appOrigin,
-);
 const appRouter = createRouter({
   tokens,
   monzo,
   endute,
   analysis,
   categorisation,
-  wealth,
+  wealth: new WealthService(wealthStore),
   connections: new ConnectionService(wealthStore, provider, cipher),
-  snapshots,
+  snapshots: new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute),
   isDatabaseReady: () => isTableReady(database, config.tableName),
 });
+const handleMcp = createMcpHandler(createMcpRequestHandler(appRouter, tokens), config.appOrigin);
 const handleApi = createHTTPHandler({
   router: appRouter,
   basePath: "/api/trpc/",

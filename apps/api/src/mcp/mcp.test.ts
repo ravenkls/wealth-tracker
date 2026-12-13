@@ -8,10 +8,10 @@ import {
 import { InputError } from "../application/snapshot-service";
 import { ConflictError } from "../storage/errors";
 import { createMcpRequestHandler } from "./request";
-import type { McpServices } from "./server";
+import { createRouter, type ApiDependencies } from "../router";
+import { mcpTools } from "./server";
 
-type Wealth = McpServices["wealth"];
-type Snapshots = McpServices["snapshots"];
+type Wealth = ApiDependencies["wealth"];
 
 class MemoryStore implements AccessTokenStore {
   readonly records = new Map<string, StoredAccessToken[]>();
@@ -42,21 +42,11 @@ function setup() {
   const store = new MemoryStore();
   let now = new Date("2026-12-01T10:00:00Z");
   const tokens = new AccessTokenService(store, () => now);
-  const services = {
-    wealth: {
-      bootstrap: vi.fn<Wealth["bootstrap"]>(),
-      saveAccount: vi.fn<Wealth["saveAccount"]>(),
-      saveBudget: vi.fn<Wealth["saveBudget"]>(),
-      revisions: vi.fn<Wealth["revisions"]>(),
-    },
-    snapshots: {
-      record: vi.fn<Snapshots["record"]>(),
-      historical: vi.fn<Snapshots["historical"]>(),
-      correct: vi.fn<Snapshots["correct"]>(),
-      inlineCorrect: vi.fn<Snapshots["inlineCorrect"]>(),
-    },
+  const wealth = {
+    bootstrap: vi.fn<Wealth["bootstrap"]>(),
+    saveAccount: vi.fn<Wealth["saveAccount"]>(),
   };
-  services.wealth.bootstrap.mockResolvedValue({
+  wealth.bootstrap.mockResolvedValue({
     accounts: [{ id: "a", name: "Current", kind: "cash", version: 3 }],
     connections: [],
     bankConnections: [],
@@ -65,13 +55,22 @@ function setup() {
       { month: "2026-11", total: 200 },
     ],
     metrics: [{ month: "2026-10" }, { month: "2026-11" }],
+    preferences: [],
+    overview: null,
     budget: null,
     budgetSummary: null,
     budgetTargets: [],
     projections: null,
   } as never);
-  services.wealth.saveAccount.mockImplementation(async (_owner, input) => input as never);
-  const handle = createMcpRequestHandler(services as unknown as McpServices, tokens);
+  wealth.saveAccount.mockImplementation(async (_owner, input) => input as never);
+  const router = createRouter({
+    tokens,
+    wealth: wealth as unknown as Wealth,
+    connections: {} as ApiDependencies["connections"],
+    snapshots: {} as ApiDependencies["snapshots"],
+    isDatabaseReady: async () => true,
+  });
+  const handle = createMcpRequestHandler(router, tokens);
   const call = async (token: string | null, method: string, params: object = {}) => {
     const response = await handle(
       new Request("https://wealth.example/mcp", {
@@ -86,17 +85,16 @@ function setup() {
     );
     return response!;
   };
-  const tool = async (token: string, name: string, args: object = {}) => {
-    const body = (await (await call(token, "tools/call", { name, arguments: args })).json()) as {
+  const tool = async (token: string, name: string, args: object = {}) =>
+    (await (await call(token, "tools/call", { name, arguments: args })).json()) as {
       result?: { isError?: boolean; content: { text: string }[] };
       error?: { message: string };
     };
-    return body;
-  };
   return {
     store,
     tokens,
-    services,
+    wealth,
+    router,
     handle,
     call,
     tool,
@@ -141,82 +139,120 @@ it("answers the initialize handshake statelessly with plain JSON", async () => {
   expect(body.result.serverInfo.name).toBe("wealth-tracker");
 });
 
-it("offers write tools only to write tokens and publishes object input schemas", async () => {
-  const { call, tokens } = setup();
+it("exposes exactly the tagged procedures, queries to every token and mutations to write tokens", async () => {
+  const { call, tokens, router } = setup();
   const names = async (scope: "read" | "write") => {
     const { token } = await tokens.create("user", { name: scope, scope });
     const body = (await (await call(token, "tools/list")).json()) as {
-      result: { tools: { name: string; inputSchema: { type: string } }[] };
+      result: {
+        tools: { name: string; description: string; inputSchema: { type: string } }[];
+      };
     };
-    for (const tool of body.result.tools) expect(tool.inputSchema.type).toBe("object");
+    for (const tool of body.result.tools) {
+      expect(tool.inputSchema.type).toBe("object");
+      expect(tool.description.length).toBeGreaterThan(20);
+    }
     return body.result.tools.map((tool) => tool.name);
   };
   const readable = await names("read");
   expect(readable).toEqual([
-    "get_overview",
-    "get_history",
-    "get_snapshot_revisions",
-    "get_budget",
-    "list_transactions",
-    "get_categories",
-    "list_rules",
+    "appearance_get",
+    "overview_get",
+    "preferences_list",
+    "budget_get",
+    "snapshots_list",
+    "snapshots_revisions",
+    "analysis_status",
+    "analysis_list",
+    "categories_status",
+    "rules_list",
   ]);
   const writable = await names("write");
-  expect(writable.slice(0, readable.length)).toEqual(readable);
-  expect(writable.slice(readable.length)).toEqual([
-    "save_account",
-    "save_budget",
-    "record_snapshot",
-    "record_historical_snapshot",
-    "correct_snapshot",
-    "correct_snapshot_field",
-    "set_transaction_category",
-    "set_transaction_excluded",
-    "save_rule",
-    "delete_rule",
+  expect(writable.filter((name) => !readable.includes(name))).toEqual([
+    "appearance_save",
+    "overview_save",
+    "preferences_save",
+    "accounts_save",
+    "accounts_rename",
+    "budget_save",
+    "snapshots_inline_correct",
+    "snapshots_record",
+    "snapshots_historical",
+    "snapshots_correct",
+    "analysis_refresh",
+    "analysis_exclude",
+    "categories_save",
+    "categories_recategorise",
+    "categories_assign",
+    "rules_save",
+    "rules_delete",
+    "endute_refresh",
+    "endute_select",
+    "endute_disconnect",
+    "monzo_refresh",
+    "monzo_select",
+    "monzo_disconnect",
+    "connections_set_display_mode",
+    "connections_disconnect",
+    "connections_refresh",
+    "connections_history_start",
+    "connections_history_step",
   ]);
+  // Token management and anything that takes provider credentials must never become a tool.
+  const exposed = mcpTools(router).map((tool) => tool.path);
+  const forbidden = Object.keys(router._def.procedures).filter((path) =>
+    /^tokens\.|^(endute|connections)\.connect$|^monzo\.start$/.test(path),
+  );
+  expect(forbidden).toHaveLength(6);
+  expect(exposed.filter((path) => forbidden.includes(path))).toEqual([]);
+  expect(exposed).not.toContain("bootstrap");
 });
 
-it("scopes every call to the token's owner", async () => {
-  const { tool, tokens, services } = setup();
+it("runs tools through the app's procedures as the token's owner", async () => {
+  const { tool, tokens, wealth } = setup();
   const { token } = await tokens.create("owner-1", { name: "Claude", scope: "write" });
-  const history = await tool(token, "get_history", { from: "2026-11" });
+  const history = await tool(token, "snapshots_list", { from: "2026-11" });
   expect(JSON.parse(history.result!.content[0]!.text)).toEqual({
     snapshots: [{ month: "2026-11", total: 200 }],
     metrics: [{ month: "2026-11" }],
   });
-  expect(services.wealth.bootstrap).toHaveBeenCalledWith("owner-1");
-  await tool(token, "save_account", account);
-  expect(services.wealth.saveAccount).toHaveBeenCalledWith("owner-1", account);
+  expect(wealth.bootstrap).toHaveBeenCalledWith("owner-1");
+  await tool(token, "accounts_save", account);
+  expect(wealth.saveAccount).toHaveBeenCalledWith("owner-1", account);
 });
 
 it("refuses writes from a read token and rejects invalid input before touching records", async () => {
-  const { tool, tokens, services } = setup();
+  const { tool, tokens, wealth } = setup();
   const reader = await tokens.create("user", { name: "Reader", scope: "read" });
-  const refused = await tool(reader.token, "save_account", account);
-  expect(refused.result?.isError ?? !!refused.error).toBe(true);
+  const refused = await tool(reader.token, "accounts_save", account);
+  expect(refused.result).toMatchObject({ isError: true });
+  expect(refused.result!.content[0]!.text).toContain("read-only");
   const writer = await tokens.create("user", { name: "Writer", scope: "write" });
-  const invalid = await tool(writer.token, "save_account", { ...account, workingBalance: 1.5 });
-  expect(invalid.result?.isError ?? !!invalid.error).toBe(true);
-  expect(services.wealth.saveAccount).not.toHaveBeenCalled();
+  const invalid = await tool(writer.token, "accounts_save", { ...account, workingBalance: 1.5 });
+  expect(invalid.result).toMatchObject({ isError: true });
+  expect(invalid.result!.content[0]!.text).toContain("workingBalance");
+  expect(
+    (await tool(writer.token, "tokens_create", { name: "x", scope: "write" })).error,
+  ).toBeTruthy();
+  expect(wealth.saveAccount).not.toHaveBeenCalled();
 });
 
 it("reports conflicts and input errors without leaking unexpected failures", async () => {
-  const { tool, tokens, services } = setup();
+  const { tool, tokens, wealth } = setup();
   const { token } = await tokens.create("user", { name: "Claude", scope: "write" });
-  services.wealth.saveAccount.mockRejectedValueOnce(new ConflictError());
-  const conflict = await tool(token, "save_account", account);
+  wealth.saveAccount.mockRejectedValueOnce(new ConflictError());
+  const conflict = await tool(token, "accounts_save", account);
   expect(conflict.result).toMatchObject({ isError: true });
   expect(conflict.result!.content[0]!.text).toContain("Read it again");
-  services.wealth.saveAccount.mockRejectedValueOnce(new InputError("Account is synced."));
-  expect((await tool(token, "save_account", account)).result!.content[0]!.text).toBe(
+  wealth.saveAccount.mockRejectedValueOnce(new InputError("Account is synced."));
+  expect((await tool(token, "accounts_save", account)).result!.content[0]!.text).toBe(
     "Account is synced.",
   );
-  services.wealth.saveAccount.mockRejectedValueOnce(new Error("dynamo secret detail"));
-  expect((await tool(token, "save_account", account)).result!.content[0]!.text).not.toContain(
+  wealth.saveAccount.mockRejectedValueOnce(new Error("dynamo secret detail"));
+  expect((await tool(token, "accounts_save", account)).result!.content[0]!.text).not.toContain(
     "secret",
   );
-  const unavailable = await tool(token, "get_categories");
+  const unavailable = await tool(token, "categories_status");
   expect(unavailable.result!.content[0]!.text).toBe("Categorisation is unavailable.");
 });
 

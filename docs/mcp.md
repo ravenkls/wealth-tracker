@@ -23,20 +23,24 @@ claude mcp add --transport http wealth http://localhost:5173/mcp --header "Autho
 
 ## Tools
 
-Every tool acts only on the token owner's records and goes through the same services as the app, so version checks, snapshot idempotency and validation apply unchanged. Money is integer pence.
+Tools are generated from the tRPC router. A procedure becomes a tool when it is tagged:
 
-| Read (any token)         | Write (read and write tokens)                          |
-| ------------------------ | ------------------------------------------------------ |
-| `get_overview`           | `save_account`                                         |
-| `get_history`            | `save_budget`                                          |
-| `get_snapshot_revisions` | `record_snapshot`, `record_historical_snapshot`        |
-| `get_budget`             | `correct_snapshot`, `correct_snapshot_field`           |
-| `list_transactions`      | `set_transaction_category`, `set_transaction_excluded` |
-| `get_categories`         | `save_rule`, `delete_rule`                             |
-| `list_rules`             |                                                        |
+```ts
+rename: protectedProcedure
+  .meta({ mcp: "Rename any account, including one synced from a bank connection. …" })
+  .input(renameAccountInput)
+  .mutation(…)
+```
 
-Deliberately not exposed: connecting, disconnecting or refreshing Trading 212, Endute and Monzo; editing the category list or triggering recategorisation; table and appearance preferences.
+- The tool name is the procedure path in snake case (`accounts.rename` is `accounts_rename`, `snapshots.inlineCorrect` is `snapshots_inline_correct`).
+- The tool's input schema is the procedure's zod input, and the `mcp` text is the description the assistant reads, so write it for a reader who cannot see the app.
+- Queries are offered to every token; mutations only to read and write tokens.
+- A call runs the procedure through tRPC as the token's owner, so validation, version checks, snapshot idempotency and error messages are the app's own.
+
+Untagged procedures are never exposed. Keep these untagged: `tokens.*`, and anything that takes provider credentials (`connections.connect`, `endute.connect`, `monzo.start`). A test in `apps/api/src/mcp/mcp.test.ts` pins the full tool list and fails if one of those is tagged.
+
+`bootstrap` is also untagged because it returns everything at once. Assistants use the focused queries `overview.get`, `snapshots.list`, `budget.get` and `preferences.list` instead, and `analysis.list` for a compact page of transactions.
 
 ## Transport
 
-Stateless Streamable HTTP: each `POST /mcp` is authenticated, answered with a plain JSON response and forgotten, which suits Lambda. `GET` and `DELETE` return 405; there are no sessions or server-sent streams. Tools live in `apps/api/src/mcp/server.ts`.
+Stateless Streamable HTTP: each `POST /mcp` is authenticated, answered with a plain JSON response and forgotten, which suits Lambda. `GET` and `DELETE` return 405; there are no sessions or server-sent streams. The generator is `apps/api/src/mcp/server.ts`.

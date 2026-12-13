@@ -172,9 +172,9 @@ export function AccessTokensDialog({ onClose }: { readonly onClose: () => void }
               </Button>
             </Stack>
             <Typography color="text.secondary" sx={{ fontSize: 13, mt: 1.5 }}>
-              Tokens do not expire. A read and write token can edit accounts, the budget, snapshots
-              and transaction categories; no token can connect or disconnect banks, or create
-              tokens. Revoke a token to cut off access at once.
+              Tokens do not expire. A read and write token can change anything you can in the app,
+              including disconnecting a bank, except connecting a bank or investment account and
+              managing tokens. Revoke a token to cut off access at once.
             </Typography>
           </Box>
         </Stack>

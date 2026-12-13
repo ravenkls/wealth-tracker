@@ -1,22 +1,15 @@
-import { useState } from "react";
-import { Box, Button, ButtonBase, Stack, Typography, useMediaQuery } from "@mui/material";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  Text,
-  XAxis,
-  YAxis,
-} from "recharts";
+  Box,
+  ButtonBase,
+  Stack,
+  Tooltip as HoverTip,
+  Typography,
+  useMediaQuery,
+} from "@mui/material";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { AmountPoint } from "./chartData";
-import { palette, colors } from "./chartData";
-import { axisTick, ChartEmpty, chartMoney, compactCurrencyMoney, tooltipStyle } from "./ChartFrame";
+import { palette, colors, otherColor } from "./chartData";
+import { ChartEmpty, chartMoney, tooltipStyle } from "./ChartFrame";
 export function BreakdownChart({
   points,
   currency = "GBP",
@@ -30,14 +23,11 @@ export function BreakdownChart({
   readonly empty?: string;
   readonly onSelect?: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const narrow = useMediaQuery("(max-width: 599px)");
-  const labelWidth = narrow ? 112 : 170;
   const rows = points.map((point, index) => ({
     ...point,
     color: point.value < 0 ? colors.negative : (point.color ?? palette[index % palette.length]!),
   }));
-  const visibleRows = expanded ? rows : rows.slice(0, 6);
   if (!rows.length || rows.every((row) => row.value === 0)) return <ChartEmpty>{empty}</ChartEmpty>;
   const positive = rows.filter((row) => row.value > 0),
     total = positive.reduce((sum, row) => sum + row.value, 0);
@@ -117,83 +107,129 @@ export function BreakdownChart({
         </Stack>
       </Box>
     );
+  return <BarList rows={rows} currency={currency} limit={narrow ? 8 : 12} onSelect={onSelect} />;
+}
+
+type BarRow = AmountPoint & { color: string; folded?: readonly AmountPoint[] };
+const SIGNED_MINUS = "\u2212";
+
+// A ranked list with a thin bar under each label. Every value is written out, so a long tail of
+// small amounts stays readable, and nothing is spent on an axis or a label gutter.
+function BarList({
+  rows,
+  currency,
+  limit,
+  onSelect,
+}: {
+  readonly rows: readonly BarRow[];
+  readonly currency: string;
+  readonly limit: number;
+  readonly onSelect: ((id: string) => void) | undefined;
+}) {
+  // Whatever doesn't fit is added up into one last row instead of hiding behind a button.
+  const kept = rows.length > limit ? rows.slice(0, limit - 1) : rows;
+  const rest = rows.slice(kept.length);
+  const shown: BarRow[] = rest.length
+    ? [
+        ...kept,
+        {
+          id: "__rest",
+          // Debts and balances cancel out when added, so say that the figure is a net one.
+          name: `${rest.length} smaller${
+            rest.some((row) => row.value < 0) && rest.some((row) => row.value > 0) ? ", net" : ""
+          }`,
+          value: rest.reduce((sum, row) => sum + row.value, 0),
+          color: otherColor,
+          inert: true,
+          folded: rest,
+        },
+      ]
+    : [...kept];
+  const largest = Math.max(...shown.map((row) => Math.abs(row.value)));
+  const signed = rows.some((row) => row.value < 0);
+  const total = rows.reduce((sum, row) => sum + row.value, 0);
+  const money = (value: number) =>
+    value < 0 ? `${SIGNED_MINUS}${chartMoney(-value, currency)}` : chartMoney(value, currency);
   return (
-    <Box>
-      <Box sx={{ height: Math.max(220, visibleRows.length * 48 + 40), minWidth: 0 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={visibleRows}
-            layout="vertical"
-            margin={{ left: 0, right: 16, top: 8, bottom: 8 }}
-            accessibilityLayer
-          >
-            <CartesianGrid horizontal={false} stroke="var(--chart-grid)" strokeDasharray="3 5" />
-            <XAxis
-              type="number"
-              orientation="top"
-              tickCount={narrow ? 3 : 5}
-              tickFormatter={(value) => compactCurrencyMoney(Number(value), currency)}
-              tick={axisTick}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              type="category"
-              dataKey="id"
-              width={labelWidth}
-              interval={0}
-              tick={({ x, y, payload }) => {
-                const name =
-                  rows.find((row) => row.id === payload.value)?.name ?? String(payload.value);
-                return (
-                  <g>
-                    <title>{name}</title>
-                    <Text
-                      x={Number(x) - 8}
-                      y={Number(y)}
-                      width={labelWidth - 14}
-                      textAnchor="end"
-                      verticalAnchor="middle"
-                      maxLines={3}
-                      style={{ fontSize: 11 }}
-                      fill={axisTick.fill}
-                    >
-                      {name}
-                    </Text>
-                  </g>
-                );
-              }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <ReferenceLine x={0} stroke="var(--chart-muted)" />
-            <Tooltip
-              formatter={(value) => [chartMoney(Number(value), currency), "Value"]}
-              labelFormatter={(label) =>
-                rows.find((row) => row.id === label)?.name ?? String(label)
-              }
-              contentStyle={tooltipStyle}
-              itemStyle={{ color: "var(--chart-text)" }}
-              cursor={{ fill: "var(--chart-hover)" }}
-            />
-            <Bar dataKey="value" maxBarSize={18} isAnimationActive={false}>
-              {visibleRows.map((row) => (
-                <Cell key={row.id} fill={row.color} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+    <Box sx={{ containerType: "inline-size" }}>
+      <Box
+        component="ul"
+        sx={{
+          listStyle: "none",
+          m: 0,
+          p: 0,
+          columnGap: 4,
+          "@container (min-width: 640px)": { columnCount: 2 },
+        }}
+      >
+        {shown.map((row) => {
+          const selectable = !!onSelect && !row.inert;
+          return (
+            <Box component="li" key={row.id} sx={{ breakInside: "avoid", pb: 1.25 }}>
+              <HoverTip
+                placement="top"
+                title={
+                  row.folded ? (
+                    <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
+                      {row.folded.map((item) => (
+                        <li key={item.id}>
+                          {item.name}: {money(item.value)}
+                        </li>
+                      ))}
+                    </Box>
+                  ) : signed || total <= 0 ? (
+                    `${row.name}: ${money(row.value)}`
+                  ) : (
+                    `${row.name}: ${money(row.value)}, ${((row.value / total) * 100).toFixed(1)}% of the total`
+                  )
+                }
+              >
+                <Box
+                  {...(selectable
+                    ? { component: ButtonBase, onClick: () => onSelect(row.id) }
+                    : { tabIndex: 0 })}
+                  sx={{
+                    display: "block",
+                    width: "100%",
+                    textAlign: "left",
+                    borderRadius: 1,
+                    outlineOffset: 3,
+                    "&:hover .bar-track": { bgcolor: "var(--chart-hover)" },
+                    ...(selectable
+                      ? { "&:hover p:first-of-type": { textDecoration: "underline" } }
+                      : {}),
+                  }}
+                >
+                  <Stack direction="row" sx={{ gap: 1.5, alignItems: "baseline", mb: 0.6 }}>
+                    <Typography noWrap sx={{ fontSize: 13, flex: 1, minWidth: 0 }}>
+                      {row.name}
+                    </Typography>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+                      {money(row.value)}
+                    </Typography>
+                  </Stack>
+                  <Box
+                    aria-hidden
+                    className="bar-track"
+                    sx={{ height: 6, borderRadius: 3, bgcolor: "action.hover" }}
+                  >
+                    <Box
+                      sx={{
+                        height: "100%",
+                        // A sliver stays visible so a small amount never reads as nothing.
+                        width: `max(${(Math.abs(row.value) / (largest || 1)) * 100}%, 3px)`,
+                        borderRadius: 3,
+                        bgcolor: row.color,
+                        visibility: row.value ? "visible" : "hidden",
+                      }}
+                    />
+                  </Box>
+                </Box>
+              </HoverTip>
+            </Box>
+          );
+        })}
       </Box>
-      {rows.length > 6 && (
-        <Button
-          size="small"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          sx={{ mt: 1 }}
-        >
-          {expanded ? "Show fewer" : `Show all ${rows.length}`}
-        </Button>
-      )}
     </Box>
   );
 }

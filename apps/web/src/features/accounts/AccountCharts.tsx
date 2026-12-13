@@ -3,7 +3,7 @@ import { Box, MenuItem, TextField, Typography } from "@mui/material";
 import { useState } from "react";
 import { BreakdownChart } from "../../components/charts/BreakdownChart";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
-import { colors, distinctCategoryColors } from "../../components/charts/chartData";
+import { colors, distinctCategoryColors, otherColor } from "../../components/charts/chartData";
 import type { AmountPoint } from "../../components/charts/chartData";
 import type { AppData } from "../../lib/data";
 export function AccountCharts({ data }: { readonly data: AppData }) {
@@ -60,7 +60,7 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         id: "difference",
         name: "Other account value",
         value: difference,
-        color: "#7e8795",
+        color: otherColor,
       });
   }
   return (

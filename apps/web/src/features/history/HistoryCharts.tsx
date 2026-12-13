@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Box, ToggleButton, ToggleButtonGroup } from "@mui/material";
-import { darken } from "@mui/material/styles";
 import type { HistoryRange } from "@wealth/domain";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
 import { TimelineChart } from "../../components/charts/TimelineChart";
@@ -35,15 +34,12 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
               sx={{ flexWrap: "wrap" }}
             >
               {components.map((item) => (
-                <ToggleButton
-                  key={item.key}
-                  value={item.key}
-                  sx={(theme) => ({
-                    "&.Mui-selected": {
-                      color: theme.palette.mode === "light" ? darken(item.color, 0.45) : item.color,
-                    },
-                  })}
-                >
+                <ToggleButton key={item.key} value={item.key} sx={{ gap: 0.75 }}>
+                  <Box
+                    component="span"
+                    aria-hidden
+                    sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: item.color }}
+                  />
                   {item.name}
                 </ToggleButton>
               ))}

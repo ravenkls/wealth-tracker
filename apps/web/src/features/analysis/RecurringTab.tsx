@@ -131,6 +131,7 @@ export function RecurringTab({
               },
               {
                 id: "category",
+                mobile: "meta",
                 label: "Category",
                 groupable: true,
                 minWidth: 140,
@@ -145,6 +146,7 @@ export function RecurringTab({
               { id: "cadence", label: "Every", groupable: true, value: (row) => row.cadenceLabel },
               {
                 id: "amount",
+                mobile: "value",
                 label: "Amount",
                 align: "right",
                 value: (row) => row.amount,
@@ -191,6 +193,7 @@ export function RecurringTab({
               },
               {
                 id: "status",
+                mobile: "meta",
                 label: "Status",
                 groupable: true,
                 value: (row) => statuses[row.status].label,
@@ -205,6 +208,7 @@ export function RecurringTab({
               },
               {
                 id: "history",
+                mobile: "hidden",
                 label: "Amounts",
                 sortable: false,
                 value: () => null,

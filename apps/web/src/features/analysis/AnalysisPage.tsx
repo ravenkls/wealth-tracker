@@ -301,7 +301,7 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           value={tab}
           onChange={(_, value: TabId) => update({ tab: value === "overview" ? null : value })}
           variant="scrollable"
-          allowScrollButtonsMobile
+          scrollButtons="auto"
           aria-label="Analysis sections"
           sx={{ px: 1, minHeight: 42, "& .MuiTab-root": { minHeight: 42, fontSize: 13, px: 1.75 } }}
         >

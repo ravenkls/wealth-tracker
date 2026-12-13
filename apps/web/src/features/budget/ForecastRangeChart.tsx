@@ -1,5 +1,4 @@
 import { Box, Stack, Typography } from "@mui/material";
-import { darken, useTheme } from "@mui/material/styles";
 import {
   Area,
   CartesianGrid,
@@ -30,9 +29,8 @@ export function ForecastRangeChart({
   readonly baseline: ForecastPoint[];
   readonly metric: ForecastMetric;
 }) {
-  const theme = useTheme();
   const accent = metric === "cash" ? colors.cash : colors.investments;
-  const line = theme.palette.mode === "light" ? darken(accent, 0.35) : accent;
+  const line = accent;
   const data = points.map((point, index) => ({
     month: point.month,
     detail: `${formatMonth(point.month)} (${index ? "projected" : "recorded"})`,

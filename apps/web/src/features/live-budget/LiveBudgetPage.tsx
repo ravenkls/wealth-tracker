@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, Box, Button, Chip, Paper, Skeleton, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Paper,
+  Skeleton,
+  Stack,
+  Switch,
+  Typography,
+} from "@mui/material";
 import {
   formatGbp,
   liveBudget,
@@ -170,7 +180,14 @@ function LiveCounter({
           </Typography>
         </Box>
       )}
-      <Typography color="text.secondary" sx={{ fontSize: 13, mt: 3 }}>
+      <LinearProgress
+        variant="determinate"
+        aria-label="Spent this month against budget"
+        value={totals.budget > 0 ? Math.min(100, (totals.spent / totals.budget) * 100) : 100}
+        color={totals.spent > totals.budget ? "error" : "primary"}
+        sx={{ mt: 3, maxWidth: 520 }}
+      />
+      <Typography color="text.secondary" sx={{ fontSize: 13, mt: 1.5 }}>
         {formatGbp(totals.spent)} spent of {formatGbp(totals.budget)} this month · accruing{" "}
         {formatGbp(perDay)} a day
       </Typography>
@@ -200,21 +217,65 @@ function Exclusions({
   });
   const excludedAfter = (rows: readonly LiveBudgetRow[], toggled: string) =>
     rows.filter((row) => row.counted === (row.id === toggled)).map((row) => row.id);
-  const chips = (rows: readonly LiveBudgetRow[], onToggle: (id: string) => void) => (
-    <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+  const list = (rows: readonly LiveBudgetRow[], onToggle: (id: string) => void) => (
+    <Box
+      component="ul"
+      sx={{
+        listStyle: "none",
+        m: 0,
+        p: 0,
+        display: "grid",
+        gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "repeat(2, minmax(0,1fr))" },
+        columnGap: 4,
+      }}
+    >
       {rows.map((row) => (
-        <Chip
+        <Box
+          component="li"
           key={row.id}
-          label={`${row.name} · ${formatGbp(row.spent)}${row.budget === null ? "" : ` of ${formatGbp(row.budget)}`}`}
-          color={row.counted ? "primary" : "default"}
-          variant={row.counted ? "filled" : "outlined"}
-          aria-pressed={row.counted}
-          disabled={save.isPending}
-          onClick={() => onToggle(row.id)}
-          sx={row.counted ? undefined : { textDecoration: "line-through" }}
-        />
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1.5,
+            py: 1.25,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0, opacity: row.counted ? 1 : 0.55 }}>
+            <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
+              <Typography noWrap sx={{ fontSize: 14.5, fontWeight: 550 }}>
+                {row.name}
+              </Typography>
+              <Typography sx={{ fontSize: 13.5, whiteSpace: "nowrap" }}>
+                {formatGbp(row.spent)}
+                {row.budget !== null && (
+                  <Box component="span" sx={{ color: "text.secondary" }}>
+                    {" "}
+                    of {formatGbp(row.budget)}
+                  </Box>
+                )}
+              </Typography>
+            </Box>
+            {row.budget !== null && (
+              <LinearProgress
+                variant="determinate"
+                aria-label={`${row.name} spent against budget`}
+                value={row.budget > 0 ? Math.min(100, (row.spent / row.budget) * 100) : 100}
+                color={row.spent > row.budget ? "error" : "primary"}
+                sx={{ mt: 1, height: 5 }}
+              />
+            )}
+          </Box>
+          <Switch
+            checked={row.counted}
+            disabled={save.isPending}
+            onChange={() => onToggle(row.id)}
+            slotProps={{ input: { "aria-label": `Count ${row.name}` } }}
+          />
+        </Box>
       ))}
-    </Stack>
+    </Box>
   );
   return (
     <Paper
@@ -230,7 +291,7 @@ function Exclusions({
         Exclude fixed costs like bills. An excluded budget category drops its budget and the
         spending in categories linked to it.
       </Typography>
-      {chips(live.budgetRows, (id) =>
+      {list(live.budgetRows, (id) =>
         save.mutate({ liveBudgetExclusions: excludedAfter(live.budgetRows, id) }),
       )}
       {!!live.spendingRows.length && (
@@ -239,7 +300,7 @@ function Exclusions({
           <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5, mb: 1.5 }}>
             Spending in categories not linked to a budget category, such as debt repayments.
           </Typography>
-          {chips(live.spendingRows, (id) =>
+          {list(live.spendingRows, (id) =>
             save.mutate({ liveBudgetExcludedCategoryIds: excludedAfter(live.spendingRows, id) }),
           )}
         </>

@@ -23,8 +23,8 @@ export function NetWorthChart({
         <AreaChart data={[...history]} margin={{ top: 22, right: 4, bottom: 0, left: 4 }}>
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#86aaf0" stopOpacity={0.19} />
-              <stop offset="100%" stopColor="#86aaf0" stopOpacity={0.005} />
+              <stop offset="0%" stopColor="var(--series-3)" stopOpacity={0.22} />
+              <stop offset="100%" stopColor="var(--series-3)" stopOpacity={0.005} />
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5" />
@@ -60,7 +60,7 @@ export function NetWorthChart({
             contentStyle={{
               background: "var(--chart-surface)",
               border: "1px solid var(--chart-border)",
-              borderRadius: 7,
+              borderRadius: 12,
               color: "var(--chart-text)",
             }}
             itemStyle={{ color: "var(--chart-text)" }}
@@ -70,12 +70,17 @@ export function NetWorthChart({
             type="linear"
             name="Net worth"
             dataKey="total"
-            stroke="#91b4f5"
+            stroke="var(--series-3)"
             strokeWidth={2.5}
             fill={`url(#${fillId})`}
             isAnimationActive={false}
-            dot={{ r: 3, fill: "#91b4f5", strokeWidth: 0 }}
-            activeDot={{ r: 5, fill: "#bbd2ff", stroke: "var(--chart-surface)", strokeWidth: 3 }}
+            dot={{ r: 3, fill: "var(--series-3)", strokeWidth: 0 }}
+            activeDot={{
+              r: 5,
+              fill: "var(--series-3)",
+              stroke: "var(--chart-surface)",
+              strokeWidth: 3,
+            }}
           />
         </AreaChart>
       </ResponsiveContainer>

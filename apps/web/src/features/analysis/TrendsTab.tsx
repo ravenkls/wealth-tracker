@@ -15,7 +15,7 @@ import {
 import { alpha, useTheme } from "@mui/material/styles";
 import { month, trackBudget, type BudgetPlan } from "@wealth/domain";
 import { TimelineChart } from "../../components/charts/TimelineChart";
-import { colors, shortMonth } from "../../components/charts/chartData";
+import { colors, otherColor, shortMonth } from "../../components/charts/chartData";
 import { compactCurrencyMoney } from "../../components/charts/ChartFrame";
 import { categoryColour } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
@@ -23,7 +23,7 @@ import type { Analysis } from "./ledgerModel";
 import { trackingStatuses } from "./BudgetTracking";
 import { grid, MerchantLink, Muted, Section } from "./parts";
 
-const OTHER = "#5d6673";
+const OTHER = otherColor;
 const cellMoney = (value: number, currency: string) =>
   value >= 100000
     ? compactCurrencyMoney(value, currency)
@@ -256,16 +256,18 @@ function Heatmap({
                           sx={{
                             borderRadius: 1,
                             py: 0.9,
+                            // Shades stop short of solid so the figure stays readable on every step.
                             bgcolor: covered
                               ? alpha(
                                   theme.palette.primary.main,
-                                  value ? 0.08 + (value / peak) * 0.72 : 0.03,
+                                  value
+                                    ? 0.07 +
+                                        (value / peak) *
+                                          (theme.palette.mode === "dark" ? 0.41 : 0.48)
+                                    : 0.03,
                                 )
                               : "transparent",
-                            color:
-                              value / peak > 0.55
-                                ? theme.palette.primary.contrastText
-                                : "text.secondary",
+                            color: "text.primary",
                             whiteSpace: "nowrap",
                           }}
                         >

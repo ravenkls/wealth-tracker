@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TextField, MenuItem, InputAdornment } from "@mui/material";
 import { errorMessage } from "../../lib/data";
+import { SignToggle } from "../Fields";
 
 export function EditableCell({
   value,
@@ -9,7 +10,9 @@ export function EditableCell({
   options,
   disabled = false,
   numeric = false,
+  signed = false,
   multiline = false,
+  placeholder,
 }: {
   readonly value: string;
   readonly label: string;
@@ -17,7 +20,10 @@ export function EditableCell({
   readonly options?: { value: string; label: string }[];
   readonly disabled?: boolean;
   readonly numeric?: boolean;
+  /** A numeric cell that may hold a negative amount. */
+  readonly signed?: boolean;
   readonly multiline?: boolean;
+  readonly placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
@@ -43,6 +49,7 @@ export function EditableCell({
   return (
     <TextField
       value={draft}
+      {...(placeholder ? { placeholder } : {})}
       size="small"
       variant="standard"
       fullWidth={!numeric}
@@ -84,13 +91,26 @@ export function EditableCell({
         input: {
           disableUnderline: true,
           ...(numeric
-            ? { startAdornment: <InputAdornment position="start">£</InputAdornment> }
+            ? {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    {signed && <SignToggle value={draft} onChange={setDraft} label={label} />}£
+                  </InputAdornment>
+                ),
+              }
             : {}),
         },
       }}
       sx={{
-        minWidth: numeric ? 120 : options ? 140 : 180,
-        ...(numeric ? { width: 150, maxWidth: "100%", ml: "auto" } : {}),
+        minWidth: numeric ? 120 : options ? 112 : 150,
+        ...(numeric
+          ? {
+              width: 150,
+              maxWidth: "100%",
+              ml: "auto",
+              ...(signed ? { "@media (pointer: coarse)": { width: 196 } } : {}),
+            }
+          : {}),
         "& .MuiInputBase-root": { fontSize: 13, px: 0.75 },
         "& .MuiInputAdornment-root p": { fontSize: 13 },
         "& .MuiFormHelperText-root": { whiteSpace: "normal", overflowWrap: "anywhere" },

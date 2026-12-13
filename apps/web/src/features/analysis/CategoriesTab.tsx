@@ -1,9 +1,8 @@
 import { useEffect, type ReactNode } from "react";
 import { Box, ButtonBase, Stack, Typography } from "@mui/material";
-import { alpha } from "@mui/material/styles";
 import { canonicalCategory, monthlyBudgets, type BudgetPlan } from "@wealth/domain";
 import { TimelineChart } from "../../components/charts/TimelineChart";
-import { colors, shortMonth } from "../../components/charts/chartData";
+import { colors, shortMonth, tint } from "../../components/charts/chartData";
 import { AddToBudget } from "./AddToBudget";
 import { categoryColour } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
@@ -80,8 +79,8 @@ export function CategoriesTab({
                         py: 1.1,
                         borderRadius: 1.5,
                         textAlign: "left",
-                        bgcolor: active ? alpha(categoryColour(row.id), 0.16) : "transparent",
-                        "&:hover": { bgcolor: alpha(categoryColour(row.id), 0.1) },
+                        bgcolor: active ? tint(categoryColour(row.id), 0.16) : "transparent",
+                        "&:hover": { bgcolor: tint(categoryColour(row.id), 0.1) },
                       }}
                     >
                       <CategoryDot id={row.id} />

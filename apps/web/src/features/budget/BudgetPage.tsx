@@ -697,7 +697,7 @@ function LineEditor({
           {
             id: "name",
             label: "Name",
-            minWidth: 220,
+            minWidth: 180,
             value: (line) => line.name,
             render: (line) => (
               <EditableCell
@@ -712,6 +712,7 @@ function LineEditor({
           },
           {
             id: "amount",
+            mobile: "value",
             aggregate: budgetGroupTotal,
             label: "Amount",
             align: "right",
@@ -722,8 +723,9 @@ function LineEditor({
                 label={line.name + " amount"}
                 value={line.amount}
                 onCommit={(amount) => {
-                  if (readMoney(amount, line.name) < 0) throw new Error("Enter a positive amount.");
-                  update(line.id, { amount });
+                  const value = readMoney(amount, line.name);
+                  if (value < 0) throw new Error("Enter a positive amount.");
+                  update(line.id, { amount: moneyInput(value) });
                 }}
               />
             ),
@@ -764,7 +766,7 @@ function LineEditor({
           {
             id: "destination",
             label: "Destination",
-            minWidth: 230,
+            minWidth: 190,
             groupable: true,
             value: (line) =>
               accounts.find((account) => account.id === line.destinationId)?.name ??

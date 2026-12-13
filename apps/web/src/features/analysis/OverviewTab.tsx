@@ -11,7 +11,7 @@ import {
 } from "@mui/material";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { BreakdownChart } from "../../components/charts/BreakdownChart";
-import { colors, palette } from "../../components/charts/chartData";
+import { colors, otherColor, palette } from "../../components/charts/chartData";
 import { categoryColour } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
 import { change, type Analysis } from "./ledgerModel";
@@ -435,7 +435,7 @@ function SpendingSplit({
             id: "other",
             name: `Other (${rest.length} more)`,
             value: rest.reduce((sum, row) => sum + row.value, 0),
-            color: "#5d6673",
+            color: otherColor,
             inert: true,
           },
         ]

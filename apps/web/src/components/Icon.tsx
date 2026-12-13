@@ -17,8 +17,25 @@ const paths = {
   trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
   arrow: "M5 16 16 5 M5 5h11v11",
   warning: "M12 3 2 20h20L12 3z M12 10v4 M12 17h.01",
+  dots: "M5 12h.01 M12 12h.01 M19 12h.01",
+  back: "M15 5l-7 7 7 7",
+  erase: "M21 5H9l-6 7 6 7h12z M12 9l6 6 M18 9l-6 6",
+  next: "M5 12h14 M13 6l6 6-6 6",
+  note: "M5 4h14v16H5z M9 9h6 M9 13h6",
+  income: "M12 3v14 M6 11l6 6 6-6 M5 21h14",
+  logout: "M14 4h5v16h-5 M10 8l-4 4 4 4 M6 12h9",
+  edit: "M4 20h4L19 9l-4-4L4 16z",
 };
-export function Icon({ name, size = 19 }: { name: keyof typeof paths; size?: number }) {
+export type IconName = keyof typeof paths;
+export function Icon({
+  name,
+  size = 19,
+  width = 1.6,
+}: {
+  name: IconName;
+  size?: number;
+  width?: number;
+}) {
   return (
     <svg
       width={size}
@@ -26,7 +43,7 @@ export function Icon({ name, size = 19 }: { name: keyof typeof paths; size?: num
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth={width}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

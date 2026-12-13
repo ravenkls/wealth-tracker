@@ -2,15 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0c0d10" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#050607" />
     <script>
       (() => {
         let mode = "dark";
         try {
           if (localStorage.getItem("wealth-theme") === "light") mode = "light";
         } catch {}
-        const background = mode === "light" ? "#f4f5f7" : "#0c0d10";
+        const background = mode === "light" ? "#f4f3ef" : "#050607";
         document.documentElement.dataset.theme = mode;
         document.documentElement.style.colorScheme = mode;
         document.documentElement.style.backgroundColor = background;

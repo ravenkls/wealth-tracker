@@ -16,6 +16,7 @@ import {
   sumMoney,
 } from "@wealth/domain";
 import { formatSignedGbp } from "../../lib/money";
+import { colors } from "../../components/charts/chartData";
 import { AccountBalances } from "./AccountBalances";
 import { NetWorthChart } from "./NetWorthChart";
 import type { OverviewData } from "./model";
@@ -34,9 +35,9 @@ export function Overview({ data }: { readonly data: OverviewData }) {
   const history = monthlyChart(data.history, range, data.month);
   const savings = pence(data.budget.income - data.budget.spending);
   const categories = [
-    ["Cash", "cash", "#a8bec4"],
-    ["Investments", "investments", "#91b4f5"],
-    ["Pensions", "pensions", "#b3a6ca"],
+    ["Cash", "cash", colors.cash],
+    ["Investments", "investments", colors.investments],
+    ["Pensions", "pensions", colors.pensions],
   ] as const;
   return (
     <>
@@ -183,7 +184,7 @@ export function Overview({ data }: { readonly data: OverviewData }) {
                 : 0
             }
             aria-label="Planned spending as a percentage of income"
-            sx={{ mt: 3, "& .MuiLinearProgress-bar": { backgroundColor: "#8c9db6" } }}
+            sx={{ mt: 3 }}
           />
           <Box
             sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 2 }}

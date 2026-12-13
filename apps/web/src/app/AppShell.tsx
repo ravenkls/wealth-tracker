@@ -3,6 +3,7 @@ import {
   Avatar,
   Box,
   Button,
+  ButtonBase,
   Drawer,
   List,
   ListItemButton,
@@ -11,9 +12,11 @@ import {
   Typography,
 } from "@mui/material";
 import { Link, useLocation } from "react-router";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { useAppearance } from "./AppearanceProvider";
 import { Icon } from "../components/Icon";
+import type { IconName } from "../components/Icon";
 
 const navigation = [
   ["overview", "Overview"],
@@ -23,7 +26,12 @@ const navigation = [
   ["history", "History"],
   ["analysis", "Analysis"],
 ] as const;
+type Destination = (typeof navigation)[number][0];
 const needsEndute = (icon: string) => icon === "analysis" || icon === "live";
+const path = (icon: Destination) => (icon === "overview" ? "/" : `/${icon}`);
+// The tab bar has room for three destinations; the rest sit behind "More".
+const tabs: readonly Destination[] = ["overview", "accounts", "budget"];
+const tabBarHeight = 64;
 
 interface AppShellProps {
   readonly children: ReactNode;
@@ -33,6 +41,67 @@ interface AppShellProps {
   readonly onLogout?: () => void;
 }
 
+function Logo({ size = 24 }: { readonly size?: number }) {
+  return (
+    <Box
+      aria-hidden
+      sx={{ display: "flex", alignItems: "end", gap: "3px", height: size, flexShrink: 0 }}
+    >
+      {[0.45, 0.75, 1].map((scale) => (
+        <Box
+          key={scale}
+          sx={{
+            width: size / 4.8,
+            height: size * scale,
+            bgcolor: "primary.main",
+            borderRadius: "2px",
+          }}
+        />
+      ))}
+    </Box>
+  );
+}
+
+function Tab({
+  icon,
+  label,
+  to,
+  active,
+  disabled,
+  onClick,
+}: {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly to?: string;
+  readonly active: boolean;
+  readonly disabled?: boolean;
+  readonly onClick?: () => void;
+}) {
+  return (
+    <ButtonBase
+      {...(to ? { component: Link, to } : {})}
+      disabled={!!disabled}
+      {...(onClick ? { onClick } : {})}
+      aria-current={active && to ? "page" : undefined}
+      sx={{
+        display: "grid",
+        justifyItems: "center",
+        alignContent: "center",
+        gap: 0.5,
+        height: tabBarHeight,
+        borderRadius: 2,
+        color: active ? "primary.main" : "text.secondary",
+        fontSize: 11,
+        fontWeight: 600,
+        "&.Mui-disabled": { opacity: 0.4 },
+      }}
+    >
+      <Icon name={icon} size={22} width={active ? 2 : 1.7} />
+      {label}
+    </ButtonBase>
+  );
+}
+
 export function AppShell({ children, preview, onRecord, user, onLogout }: AppShellProps) {
   const location = useLocation();
   const wealth = useAppData(!preview && !!user);
@@ -40,162 +109,121 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
     !preview &&
     !!wealth.data?.bankConnections.some((connection) => connection.provider === "endute");
   const appearance = useAppearance();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const disabled = (icon: Destination) =>
+    (preview && icon !== "overview") || (needsEndute(icon) && !analysisEnabled);
+  const selected = (icon: Destination) => location.pathname === path(icon);
+  const nextMode = appearance.mode === "dark" ? "light" : "dark";
+  const name = user?.name ?? (import.meta.env.DEV && preview ? "Jamie Davis" : "Not signed in");
+  const initials = user
+    ? user.name.slice(0, 2).toUpperCase()
+    : import.meta.env.DEV && preview
+      ? "JD"
+      : "–";
+  const overflow = navigation.filter(([icon]) => !tabs.includes(icon));
   return (
     <>
       <Drawer
         variant="permanent"
         sx={{
-          width: { xs: 60, sm: 76, md: 220 },
+          display: { xs: "none", md: "block" },
+          width: 232,
           "& .MuiDrawer-paper": {
-            width: { xs: 60, sm: 76, md: 220 },
+            width: 232,
             boxSizing: "border-box",
             backgroundColor: "var(--app-sidebar)",
-            px: { xs: 1, md: 2.5 },
-            py: { xs: 3, md: 4.75 },
+            borderRight: 1,
+            borderColor: "divider",
+            px: 2,
+            py: 3.5,
           },
         }}
       >
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1.5,
-            px: { xs: 1, md: 1.5 },
-            height: 28,
-          }}
-        >
-          <Box
-            aria-hidden
-            sx={{ display: "flex", alignItems: "end", gap: "3px", height: 24, flexShrink: 0 }}
-          >
-            {[11, 18, 24].map((height) => (
-              <Box
-                key={height}
-                sx={{ width: 5, height, bgcolor: "primary.main", borderRadius: "2px" }}
-              />
-            ))}
-          </Box>
-          <Typography
-            sx={{
-              fontWeight: 650,
-              fontSize: 23,
-              letterSpacing: "-.9px",
-              display: { xs: "none", md: "block" },
-            }}
-          >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 1.5, height: 28 }}>
+          <Logo />
+          <Typography sx={{ fontWeight: 700, fontSize: 22, letterSpacing: "-.8px" }}>
             Wealth.
           </Typography>
         </Box>
-        <List component="nav" aria-label="Main navigation" sx={{ mt: 6, p: 0 }}>
+        <Button
+          variant="contained"
+          onClick={onRecord}
+          startIcon={<Icon name="plus" size={18} width={2.2} />}
+          sx={{ mt: 4, minHeight: 46, borderRadius: "14px", fontSize: 14 }}
+        >
+          Update balances
+        </Button>
+        <List component="nav" aria-label="Main navigation" sx={{ mt: 3, p: 0 }}>
           {navigation.map(([icon, label]) => (
             <ListItemButton
               key={icon}
               component={Link}
-              to={icon === "overview" ? "/" : `/${icon}`}
-              selected={location.pathname === (icon === "overview" ? "/" : `/${icon}`)}
-              disabled={(preview && icon !== "overview") || (needsEndute(icon) && !analysisEnabled)}
-              aria-current={
-                location.pathname === (icon === "overview" ? "/" : `/${icon}`) ? "page" : undefined
-              }
-              aria-label={label}
+              to={path(icon)}
+              selected={selected(icon)}
+              disabled={disabled(icon)}
+              aria-current={selected(icon) ? "page" : undefined}
               title={
                 needsEndute(icon) && !analysisEnabled ? `Connect Endute to use ${label}` : label
               }
-              sx={{ justifyContent: { xs: "center", md: "start" }, px: { xs: 1, md: 1.75 } }}
             >
-              <ListItemIcon sx={{ minWidth: { xs: 0, md: 32 } }}>
+              <ListItemIcon>
                 <Icon name={icon} />
               </ListItemIcon>
-              <ListItemText primary={label} sx={{ display: { xs: "none", md: "block" } }} />
+              <ListItemText primary={label} />
             </ListItemButton>
           ))}
         </List>
-        <Button
-          variant="contained"
-          aria-label="Record snapshot"
-          onClick={onRecord}
-          sx={{ mt: 3, minWidth: 0, gap: 1, px: 1 }}
-        >
-          <Icon name="plus" />
-          <Box
-            component="span"
-            sx={{ display: { xs: "none", md: "inline" }, whiteSpace: "nowrap", fontSize: 13 }}
-          >
-            Record snapshot
-          </Box>
-        </Button>
-        <Box sx={{ mt: "auto", pt: 3, pb: 2 }}>
+        <Box sx={{ mt: "auto", pt: 3 }}>
           {user && (
-            <Button
-              fullWidth
-              color="inherit"
+            <ListItemButton
               onClick={appearance.toggle}
               disabled={!appearance.ready || appearance.saving}
-              aria-label={`Switch to ${appearance.mode === "dark" ? "light" : "dark"} mode`}
-              title={`Switch to ${appearance.mode === "dark" ? "light" : "dark"} mode`}
-              sx={{
-                minWidth: 0,
-                px: 1,
-                gap: 1.5,
-                justifyContent: { xs: "center", md: "start" },
-                color: "text.secondary",
-              }}
+              aria-label={`Switch to ${nextMode} mode`}
             >
-              <Icon name={appearance.mode === "dark" ? "sun" : "moon"} />
-              <Box component="span" sx={{ display: { xs: "none", md: "inline" }, fontSize: 13 }}>
-                {appearance.mode === "dark" ? "Light mode" : "Dark mode"}
-              </Box>
-            </Button>
+              <ListItemIcon>
+                <Icon name={appearance.mode === "dark" ? "sun" : "moon"} />
+              </ListItemIcon>
+              <ListItemText primary={appearance.mode === "dark" ? "Light mode" : "Dark mode"} />
+            </ListItemButton>
           )}
         </Box>
         <Box
           sx={{
-            flexDirection: { xs: "column", md: "row" },
-            pt: 3,
+            mt: 1,
+            pt: 2.5,
+            px: 1,
             borderTop: 1,
             borderColor: "divider",
             display: "flex",
             alignItems: "center",
             gap: 1.5,
-            justifyContent: { xs: "center", md: "start" },
           }}
         >
           <Avatar
             sx={{
-              width: 34,
-              height: 34,
+              width: 36,
+              height: 36,
               flexShrink: 0,
-              fontSize: 11,
-              bgcolor: "action.selected",
+              fontSize: 12,
+              fontWeight: 650,
+              bgcolor: "var(--app-raised)",
+              border: 1,
+              borderColor: "divider",
               color: "text.secondary",
             }}
           >
-            {user
-              ? user.name.slice(0, 2).toUpperCase()
-              : import.meta.env.DEV && preview
-                ? "JD"
-                : "–"}
+            {initials}
           </Avatar>
-          {user && (
-            <Button
-              onClick={onLogout}
-              size="small"
-              aria-label="Sign out"
-              sx={{ display: { xs: "block", md: "none" }, minWidth: 0, fontSize: 10, p: 0 }}
-            >
-              Exit
-            </Button>
-          )}
-          <Box sx={{ display: { xs: "none", md: "block" }, minWidth: 0 }}>
-            <Typography sx={{ fontSize: 12, overflowWrap: "anywhere" }}>
-              {user?.name ?? (import.meta.env.DEV && preview ? "Jamie Davis" : "Not signed in")}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography noWrap sx={{ fontSize: 13, fontWeight: 550 }}>
+              {name}
             </Typography>
-            <Typography color="text.secondary" sx={{ fontSize: 11, mt: 0.5 }}>
+            <Typography component="div" color="text.secondary" sx={{ fontSize: 12 }}>
               {user ? (
                 <Button
                   onClick={onLogout}
                   size="small"
-                  sx={{ p: 0, minWidth: 0, minHeight: 20, fontSize: 11 }}
+                  sx={{ p: 0, minWidth: 0, minHeight: 20, fontSize: 12, fontWeight: 550 }}
                 >
                   Sign out
                 </Button>
@@ -208,18 +236,209 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
           </Box>
         </Box>
       </Drawer>
-      <Box component="main" sx={{ ml: { xs: "60px", sm: "76px", md: "220px" } }}>
+      <Box component="main" sx={{ ml: { md: "232px" } }}>
         <Box
           sx={{
             mx: "auto",
             maxWidth: 1600,
-            px: { xs: 2, sm: 3, lg: 6 },
-            py: { xs: 3, lg: 4.75 },
+            px: { xs: 2, sm: 3, lg: 4, xl: 6 },
+            pt: { xs: 2.5, md: 4 },
+            pb: {
+              xs: `calc(${tabBarHeight + 40}px + env(safe-area-inset-bottom))`,
+              md: 5,
+            },
           }}
         >
           {children}
         </Box>
       </Box>
+      <Box
+        component="nav"
+        aria-label="Main navigation"
+        sx={{
+          display: { xs: "grid", md: "none" },
+          gridTemplateColumns: "repeat(5, 1fr)",
+          position: "fixed",
+          inset: "auto 0 0",
+          zIndex: "appBar",
+          px: 1,
+          pb: "env(safe-area-inset-bottom)",
+          bgcolor: "color-mix(in srgb, var(--app-bg) 92%, transparent)",
+          backdropFilter: "blur(18px)",
+          borderTop: 1,
+          borderColor: "divider",
+        }}
+      >
+        {tabs.slice(0, 2).map((icon) => (
+          <Tab
+            key={icon}
+            icon={icon}
+            label={navigation.find(([id]) => id === icon)![1]}
+            to={path(icon)}
+            active={selected(icon)}
+            disabled={disabled(icon)}
+          />
+        ))}
+        <ButtonBase
+          onClick={onRecord}
+          aria-label="Update balances"
+          sx={{
+            display: "grid",
+            justifyItems: "center",
+            alignContent: "center",
+            gap: 0.5,
+            height: tabBarHeight,
+            borderRadius: 2,
+            color: "text.primary",
+            fontSize: 11,
+            fontWeight: 600,
+          }}
+        >
+          <Box
+            sx={{
+              display: "grid",
+              placeItems: "center",
+              width: 46,
+              height: 46,
+              mt: "-22px",
+              borderRadius: "50%",
+              bgcolor: "primary.main",
+              color: "primary.contrastText",
+              boxShadow:
+                "0 0 0 5px var(--app-bg), 0 8px 22px color-mix(in srgb, var(--app-accent) 32%, transparent)",
+            }}
+          >
+            <Icon name="plus" size={22} width={2.4} />
+          </Box>
+          Update
+        </ButtonBase>
+        {tabs.slice(2).map((icon) => (
+          <Tab
+            key={icon}
+            icon={icon}
+            label={navigation.find(([id]) => id === icon)![1]}
+            to={path(icon)}
+            active={selected(icon)}
+            disabled={disabled(icon)}
+          />
+        ))}
+        <Tab
+          icon="dots"
+          label="More"
+          active={moreOpen || overflow.some(([icon]) => selected(icon))}
+          onClick={() => setMoreOpen(true)}
+        />
+      </Box>
+      <Drawer
+        anchor="bottom"
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        sx={{ display: { md: "none" } }}
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: "24px 24px 0 0",
+              borderTop: 1,
+              borderColor: "var(--app-line-strong)",
+              px: 1.5,
+              pt: 1,
+              pb: "calc(12px + env(safe-area-inset-bottom))",
+            },
+          },
+        }}
+      >
+        <Box
+          aria-hidden
+          sx={{
+            width: 36,
+            height: 4,
+            mx: "auto",
+            mb: 1.5,
+            borderRadius: 2,
+            bgcolor: "var(--app-line-strong)",
+          }}
+        />
+        <List component="nav" aria-label="More pages" sx={{ p: 0 }}>
+          {overflow.map(([icon, label]) => (
+            <ListItemButton
+              key={icon}
+              component={Link}
+              to={path(icon)}
+              selected={selected(icon)}
+              disabled={disabled(icon)}
+              onClick={() => setMoreOpen(false)}
+              sx={{ minHeight: 52 }}
+            >
+              <ListItemIcon sx={{ minWidth: 38 }}>
+                <Icon name={icon} size={21} />
+              </ListItemIcon>
+              <ListItemText
+                primary={label}
+                secondary={
+                  needsEndute(icon) && !analysisEnabled
+                    ? "Connect Endute in Accounts to use this"
+                    : ""
+                }
+              />
+              <Icon name="chevron" size={16} />
+            </ListItemButton>
+          ))}
+          {user && (
+            <ListItemButton
+              onClick={appearance.toggle}
+              disabled={!appearance.ready || appearance.saving}
+              sx={{ minHeight: 52 }}
+            >
+              <ListItemIcon sx={{ minWidth: 38 }}>
+                <Icon name={appearance.mode === "dark" ? "sun" : "moon"} size={21} />
+              </ListItemIcon>
+              <ListItemText primary={`Switch to ${nextMode} mode`} />
+            </ListItemButton>
+          )}
+        </List>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1.5,
+            mt: 1,
+            pt: 2,
+            px: 1.5,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
+        >
+          <Avatar
+            sx={{
+              width: 40,
+              height: 40,
+              fontSize: 13,
+              fontWeight: 650,
+              bgcolor: "var(--app-raised)",
+              border: 1,
+              borderColor: "divider",
+              color: "text.secondary",
+            }}
+          >
+            {initials}
+          </Avatar>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography noWrap sx={{ fontSize: 15, fontWeight: 600 }}>
+              {name}
+            </Typography>
+            {user && (
+              <Typography noWrap color="text.secondary" sx={{ fontSize: 13 }}>
+                {user.email}
+              </Typography>
+            )}
+          </Box>
+          {user && (
+            <Button variant="outlined" onClick={onLogout} sx={{ flexShrink: 0 }}>
+              Sign out
+            </Button>
+          )}
+        </Box>
+      </Drawer>
     </>
   );
 }

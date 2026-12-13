@@ -1,4 +1,4 @@
-import { Checkbox, FormControl, InputLabel, ListItemText, MenuItem, Select } from "@mui/material";
+import { Checkbox, FormControl, ListItemText, MenuItem, Select } from "@mui/material";
 import { allAssets, assetOptions, selectedAssets } from "./assetSelection";
 import type { AssetKind } from "./assetSelection";
 
@@ -10,12 +10,15 @@ export function AssetFilter({
   readonly onChange: (value: AssetKind[]) => void;
 }) {
   return (
-    <FormControl size="small" sx={{ width: { xs: "100%", sm: 300 } }}>
-      <InputLabel id="overview-assets-label">Net-worth assets</InputLabel>
+    <FormControl
+      size="small"
+      sx={{ minWidth: { xs: 0, sm: 148 }, flex: { xs: "1 1 110px", sm: "none" } }}
+    >
       <Select
         multiple
-        labelId="overview-assets-label"
-        label="Net-worth assets"
+        inputProps={{ "aria-label": "Net-worth assets" }}
+        // Sized to sit beside the range buttons on a phone without clipping its label.
+        sx={{ "& .MuiSelect-select": { fontSize: 14, pl: 1.5 } }}
         value={value}
         onChange={(event) => {
           const next =

@@ -67,6 +67,16 @@ it("keeps missing months empty and labels changes across gaps", () => {
   expect(points[1]).toMatchObject({ label: "2026-06", cash: null, total: null, change: null });
   expect(points[2]).toMatchObject({ change: -200, changeDetail: "May 2026 to July 2026" });
 });
+it("leaves pensions out of totals and changes when they are excluded", () => {
+  const points = historyPoints(
+    [snapshot("2026-06", 1000), snapshot("2026-07", 800)],
+    "All",
+    month("2026-07"),
+    false,
+  );
+  expect(points[0]).toMatchObject({ total: 400, pensions: 600 });
+  expect(points[1]).toMatchObject({ total: 400, change: 0 });
+});
 it("withholds incomplete savings rather than treating them as zero", () => {
   const points = savingsPoints(
     {

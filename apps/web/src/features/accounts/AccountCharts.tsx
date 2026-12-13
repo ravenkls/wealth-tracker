@@ -1,17 +1,21 @@
 import { accountAsset } from "@wealth/domain";
 import { Box, MenuItem, TextField, Typography } from "@mui/material";
+import { usePensions } from "../../app/PensionProvider";
+import { PensionSwitch } from "../../components/PensionSwitch";
+import { BalanceStrip } from "./BalanceStrip";
+import type { BalanceRow } from "./balanceComposition";
 import { useState } from "react";
 import { BreakdownChart } from "../../components/charts/BreakdownChart";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
 import { colors, distinctCategoryColors, otherColor } from "../../components/charts/chartData";
 import type { AmountPoint } from "../../components/charts/chartData";
 import type { AppData } from "../../lib/data";
-const assetLabels = { cash: "Cash", investments: "Investments", pensions: "Pensions" };
 export function AccountCharts({ data }: { readonly data: AppData }) {
   const [selected, setSelected] = useState("");
+  const pensions = usePensions();
   const connection = data.connections.find((item) => item.id === selected) ?? data.connections[0];
   let missing = 0;
-  const working: (AmountPoint & { asset: keyof typeof assetLabels })[] = data.accounts
+  const working: BalanceRow[] = data.accounts
     .filter((account) => !account.archived)
     .flatMap((account) => {
       const fallback = [...data.snapshots]
@@ -28,17 +32,10 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
           id: account.id,
           name: account.name + (account.workingBalance == null ? " (last recorded)" : ""),
           value: balance,
-          color: colors[accountAsset(account.kind)],
           asset: accountAsset(account.kind),
         },
       ];
     });
-  working.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-  // Bars are coloured by what the account is, so say which colour is which.
-  const key = (["cash", "investments", "pensions"] as const)
-    .filter((asset) => working.some((row) => row.asset === asset && row.value >= 0))
-    .map((asset) => ({ name: assetLabels[asset], color: colors[asset] }));
-
   const holdingColors = distinctCategoryColors(
     connection?.valuation.positions.map((position) => position.ticker) ?? [],
   );
@@ -71,26 +68,21 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
       });
   }
   return (
-    <Box sx={chartGrid}>
-      <ChartFrame title="Working balances" subtitle="Cash, debts and manually tracked assets">
-        {working.length > 0 && key.length > 1 && (
-          <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.5, mb: 2 }}>
-            {key.map((item) => (
-              <Box key={item.name} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                <Box
-                  aria-hidden
-                  sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: item.color }}
-                />
-                <Typography color="text.secondary" sx={{ fontSize: 12 }}>
-                  {item.name}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
-        <BreakdownChart
-          points={working}
-          groups={{ positive: "Held", negative: "Owed" }}
+    // The balances bar reads better wide, so it takes the larger share beside the holdings.
+    <Box
+      sx={{
+        ...chartGrid,
+        gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "minmax(0,1.3fr) minmax(0,1fr)" },
+      }}
+    >
+      <ChartFrame
+        title="Working balances"
+        subtitle="What you hold and what you owe, to scale"
+        action={<PensionSwitch />}
+      >
+        <BalanceStrip
+          rows={working}
+          includePensions={pensions.include}
           empty="Enter account balances to compare them here."
         />
         {missing > 0 && (

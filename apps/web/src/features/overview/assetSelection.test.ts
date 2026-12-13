@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { pence } from "@wealth/domain";
-import { allAssets, filterNetWorthPoints, selectedNetWorth } from "./assetSelection";
+import { allAssets, countedAssets, filterNetWorthPoints, selectedNetWorth } from "./assetSelection";
 
 it("excludes pensions from both readings without losing debts or altering stored balances", () => {
   const current = { cash: pence(-50000), investmentTotal: pence(200000), pensions: pence(400000) };
@@ -31,4 +31,9 @@ it("recalculates the total line while retaining missing months and real zero val
   expect(result[1]?.total).toBeNull();
   expect(points[0]?.total).toBe(500);
   expect(filterNetWorthPoints(points, ["pensions"])[0]?.total).toBe(500);
+});
+it("counts every asset class unless pensions are switched off", () => {
+  expect(countedAssets(true)).toEqual(["cash", "investments", "pensions"]);
+  expect(countedAssets(false)).toEqual(["cash", "investments"]);
+  expect(countedAssets(false)).toBe(countedAssets(false));
 });

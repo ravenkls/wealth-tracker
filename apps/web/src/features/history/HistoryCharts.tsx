@@ -6,6 +6,8 @@ import { TimelineChart } from "../../components/charts/TimelineChart";
 import { RangeControl } from "../../components/charts/RangeControl";
 import { colors, historyPoints, savingsPoints } from "../../components/charts/chartData";
 import type { AppData } from "../../lib/data";
+import { PensionSwitch } from "../../components/PensionSwitch";
+import { usePensions } from "../../app/PensionProvider";
 const components = [
   { key: "cash", name: "Cash", color: colors.cash },
   { key: "investments", name: "Investments", color: colors.investments },
@@ -14,11 +16,24 @@ const components = [
 export function HistoryCharts({ data }: { readonly data: AppData }) {
   const [range, setRange] = useState<HistoryRange>("1Y"),
     [selected, setSelected] = useState(["cash", "investments", "pensions"]);
-  const points = historyPoints(data.snapshots, range, data.currentMonth);
+  const pensions = usePensions();
+  // With pensions left out app-wide there is no pension line to offer, and changes ignore them.
+  const offered = components.filter((item) => pensions.include || item.key !== "pensions");
+  const points = historyPoints(data.snapshots, range, data.currentMonth, pensions.include);
   const savings = savingsPoints(data, range);
   return (
     <>
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "flex-end",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1.5,
+          mb: 2,
+        }}
+      >
+        <PensionSwitch />
         <RangeControl value={range} onChange={setRange} />
       </Box>
       <Box sx={chartGrid}>
@@ -34,7 +49,7 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
               }}
               sx={{ flexWrap: "wrap" }}
             >
-              {components.map((item) => (
+              {offered.map((item) => (
                 <ToggleButton key={item.key} value={item.key} sx={{ gap: 0.75 }}>
                   <Box
                     component="span"
@@ -49,14 +64,18 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
         >
           <TimelineChart
             points={points}
-            series={components
-              .filter((item) => selected.includes(item.key))
-              .map((item) => ({ ...item, type: "line" }))}
+            series={(offered.some((item) => selected.includes(item.key))
+              ? offered.filter((item) => selected.includes(item.key))
+              : offered
+            ).map((item) => ({ ...item, type: "line" }))}
           />
         </ChartFrame>
         <ChartFrame
           title="Change between snapshots"
-          subtitle="Compared with the previous saved month, including gaps"
+          subtitle={
+            "Compared with the previous saved month, including gaps" +
+            (pensions.include ? "" : ", excluding pensions")
+          }
         >
           <TimelineChart
             points={points.map((point) => ({ ...point, detail: String(point.changeDetail) }))}

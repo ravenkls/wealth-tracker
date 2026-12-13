@@ -31,6 +31,7 @@ const SnapshotDialog = lazy(() =>
 import { useHistoryRefresh } from "../features/connections/useHistoryRefresh";
 import type { AppData } from "../lib/data";
 import { AppShell } from "./AppShell";
+import { PensionProvider } from "./PensionProvider";
 import { api } from "../lib/api";
 const Preview = import.meta.env.DEV ? lazy(() => import("../development/Preview")) : null;
 const DevelopmentPanel = import.meta.env.DEV
@@ -106,37 +107,39 @@ export function App() {
       </Box>
     );
   return (
-    <AppShell
-      preview={preview}
-      onRecord={() => setRecordOpen(true)}
-      {...(session.data ? { user: session.data, onLogout: () => void logout() } : {})}
-    >
-      {error && (
-        <Alert severity="error" onClose={() => setError("")}>
-          {error}
-        </Alert>
-      )}
-      <Suspense fallback={<CircularProgress aria-label="Loading overview" />}>
-        {preview && Preview ? (
-          <Preview recordOpen={recordOpen} onClose={() => setRecordOpen(false)} />
-        ) : (
-          <LiveApp
-            recordOpen={recordOpen}
-            onRecord={() => setRecordOpen(true)}
-            onClose={() => setRecordOpen(false)}
-          />
+    <PensionProvider enabled={!!session.data && !preview}>
+      <AppShell
+        preview={preview}
+        onRecord={() => setRecordOpen(true)}
+        {...(session.data ? { user: session.data, onLogout: () => void logout() } : {})}
+      >
+        {error && (
+          <Alert severity="error" onClose={() => setError("")}>
+            {error}
+          </Alert>
         )}
-        {DevelopmentPanel && (
-          <DevelopmentPanel
-            preview={preview}
-            onTogglePreview={() => {
-              setPreview((value) => !value);
-              setRecordOpen(false);
-            }}
-          />
-        )}
-      </Suspense>
-    </AppShell>
+        <Suspense fallback={<CircularProgress aria-label="Loading overview" />}>
+          {preview && Preview ? (
+            <Preview recordOpen={recordOpen} onClose={() => setRecordOpen(false)} />
+          ) : (
+            <LiveApp
+              recordOpen={recordOpen}
+              onRecord={() => setRecordOpen(true)}
+              onClose={() => setRecordOpen(false)}
+            />
+          )}
+          {DevelopmentPanel && (
+            <DevelopmentPanel
+              preview={preview}
+              onTogglePreview={() => {
+                setPreview((value) => !value);
+                setRecordOpen(false);
+              }}
+            />
+          )}
+        </Suspense>
+      </AppShell>
+    </PensionProvider>
   );
 }
 

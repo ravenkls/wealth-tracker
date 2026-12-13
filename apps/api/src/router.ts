@@ -206,7 +206,7 @@ export function createRouter(d: ApiDependencies) {
     overview: router({
       get: protectedProcedure
         .meta({
-          mcp: "Current position: manual accounts with working balances, investment and bank connections, the latest recorded monthly snapshot, the months that have snapshots, the budget summary, savings projections and the Overview page settings. Start here: the ids and versions other tools need come from this.",
+          mcp: "Current position: manual accounts with working balances, investment and bank connections, the latest recorded monthly snapshot, the months that have snapshots, the budget summary, savings projections and the app-wide asset setting (whether pensions count towards totals). Start here: the ids and versions other tools need come from this.",
         })
         .query(({ ctx }) =>
           run(async () => {
@@ -226,7 +226,7 @@ export function createRouter(d: ApiDependencies) {
         ),
       save: protectedProcedure
         .meta({
-          mcp: "Choose which asset classes (cash, investments, pensions) count towards the net worth shown on the Overview page. Send the full list.",
+          mcp: "Choose which asset classes count towards the totals shown across the app. Send the full list: all three to count pensions, or cash and investments to leave pensions out.",
         })
         .input(
           z.object({

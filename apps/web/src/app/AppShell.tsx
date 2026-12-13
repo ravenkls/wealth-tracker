@@ -15,6 +15,7 @@ import { Link, useLocation } from "react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useAppearance } from "./AppearanceProvider";
+import { usePensions } from "./PensionProvider";
 import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
 import { AccessTokensDialog } from "../features/access/AccessTokensDialog";
@@ -103,6 +104,53 @@ function Tab({
   );
 }
 
+// The app-wide pensions choice, always within reach beside the other account settings.
+function PensionsItem({ iconSize, tall }: { readonly iconSize?: number; readonly tall?: boolean }) {
+  // The sidebar has room for one word beside the switch; the drawer can say it in full.
+  const label = tall ? "Include pensions" : "Pensions";
+  const pensions = usePensions();
+  return (
+    <ListItemButton
+      role="switch"
+      aria-checked={pensions.include}
+      aria-label="Include pensions"
+      disabled={!pensions.ready}
+      onClick={() => pensions.set(!pensions.include)}
+      sx={tall ? { minHeight: 52 } : {}}
+    >
+      <ListItemIcon sx={tall ? { minWidth: 38 } : {}}>
+        <Icon name="hourglass" {...(iconSize ? { size: iconSize } : {})} />
+      </ListItemIcon>
+      <ListItemText primary={label} />
+      <Box
+        aria-hidden
+        sx={{
+          position: "relative",
+          width: 30,
+          height: 18,
+          borderRadius: 9,
+          flexShrink: 0,
+          bgcolor: pensions.include ? "primary.main" : "var(--app-line-strong)",
+          transition: "background-color .2s",
+        }}
+      >
+        <Box
+          sx={{
+            position: "absolute",
+            top: 3,
+            left: pensions.include ? 15 : 3,
+            width: 12,
+            height: 12,
+            borderRadius: "50%",
+            bgcolor: pensions.include ? "primary.contrastText" : "text.primary",
+            transition: "left .2s",
+          }}
+        />
+      </Box>
+    </ListItemButton>
+  );
+}
+
 export function AppShell({ children, preview, onRecord, user, onLogout }: AppShellProps) {
   const location = useLocation();
   const wealth = useAppData(!preview && !!user);
@@ -184,6 +232,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               <ListItemText primary="Connect assistant" />
             </ListItemButton>
           )}
+          {user && !preview && <PensionsItem />}
           {user && (
             <ListItemButton
               onClick={appearance.toggle}
@@ -407,6 +456,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               <ListItemText primary="Connect assistant" />
             </ListItemButton>
           )}
+          {user && !preview && <PensionsItem iconSize={21} tall />}
           {user && (
             <ListItemButton
               onClick={appearance.toggle}

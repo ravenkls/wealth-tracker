@@ -1,13 +1,10 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AssetFilter } from "./AssetFilter";
 import {
-  allAssets,
+  countedAssets,
   selectedAssets,
   selectedNetWorth,
   filterNetWorthPoints,
 } from "./assetSelection";
-import type { AssetKind } from "./assetSelection";
 import {
   Alert,
   Box,
@@ -22,9 +19,10 @@ import { Link } from "react-router";
 import { formatGbp, formatMonth, pence } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
 import type { AppData } from "../../lib/data";
-import { api } from "../../lib/api";
 import { Icon } from "../../components/Icon";
 import { PageHeading } from "../../components/PageHeading";
+import { PensionSwitch } from "../../components/PensionSwitch";
+import { usePensions } from "../../app/PensionProvider";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { colors, historyPoints } from "../../components/charts/chartData";
 import { daysInMonth } from "../analysis/ledgerModel";
@@ -137,23 +135,15 @@ export function LiveOverview({
   readonly onRecord: () => void;
 }) {
   const [range, setRange] = useState<HistoryRange>("1Y");
-  const client = useQueryClient();
-  const [assets, setAssets] = useState<AssetKind[]>(
-    () => data.overview?.netWorthAssets ?? allAssets,
-  );
-  // A shared scope runs saves in order, so the last selection is the one stored.
-  const saveAssets = useMutation({
-    scope: { id: "overview-settings" },
-    mutationFn: (netWorthAssets: AssetKind[]) => api.overview.save.mutate({ netWorthAssets }),
-    onSuccess: (overview) =>
-      client.setQueryData<AppData>(["wealth"], (previous) => previous && { ...previous, overview }),
-  });
+  const pensions = usePensions();
+  const includePensions = pensions.include;
+  const assets = countedAssets(includePensions);
   const spending = useSpending(
     data,
     data.bankConnections.some((connection) => connection.provider === "endute"),
   );
   const visibleAssets = selectedAssets(assets);
-  const totalLabel = assets.length === allAssets.length ? "Net worth" : "Selected net worth";
+  const totalLabel = pensions.include ? "Net worth" : "Net worth excluding pensions";
   const latest = data.snapshots.at(-1),
     previous = data.snapshots.at(-2);
   const plan = data.budget?.plan ?? null;
@@ -165,7 +155,7 @@ export function LiveOverview({
       rankInsights([
         ...wealthInsights({
           snapshots: data.snapshots,
-          assets,
+          assets: countedAssets(includePensions),
           plan,
           projections: data.projections,
           plannedSavingsRate: data.budgetSummary?.plannedSavingsRate ?? null,
@@ -182,7 +172,7 @@ export function LiveOverview({
       data.snapshots,
       data.projections,
       data.budgetSummary,
-      assets,
+      includePensions,
       plan,
       spending.analysis,
       spending.highlights,
@@ -205,13 +195,7 @@ export function LiveOverview({
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      <AssetFilter
-        value={assets}
-        onChange={(value) => {
-          setAssets(value);
-          saveAssets.mutate(value);
-        }}
-      />
+      <PensionSwitch />
     </>
   );
   const recorded = latest?.month === data.currentMonth;
@@ -241,11 +225,6 @@ export function LiveOverview({
           </Typography>
         )}
       </PageHeading>
-      {saveAssets.isError && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          Your asset selection couldn’t be saved. It will reset when you reload.
-        </Alert>
-      )}
       {!latest ? (
         <>
           <Paper variant="outlined" sx={{ p: { xs: 3, sm: 5 } }}>
@@ -371,7 +350,7 @@ export function LiveOverview({
                   { key: "total", name: totalLabel, color: colors.total, type: "line" },
                 ]}
               />
-              {/* On a phone the range and asset choice sit under the chart they change. */}
+              {/* On a phone the range and pensions choice sit under the chart they change. */}
               <Box
                 sx={{
                   display: { xs: "flex", sm: "none" },

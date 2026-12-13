@@ -67,7 +67,11 @@ export function historyPoints(
   snapshots: Snapshot[],
   range: HistoryRange,
   ending: Month,
+  includePensions = true,
 ): TimePoint[] {
+  // The total and its change follow the app-wide pensions choice; each part stays as recorded.
+  const worth = (snapshot: Snapshot) =>
+    includePensions ? snapshot.total : pence(snapshot.total - snapshot.pensions);
   const byMonth = new Map(snapshots.map((snapshot) => [snapshot.month, snapshot]));
   const sorted = [...snapshots].sort((a, b) => a.month.localeCompare(b.month));
   return monthlyChart(snapshots, range, ending).map((point) => {
@@ -80,8 +84,8 @@ export function historyPoints(
       cash: current?.cash ?? null,
       investments: current?.investmentTotal ?? null,
       pensions: current?.pensions ?? null,
-      total: point.total,
-      change: current && previous ? current.total - previous.total : null,
+      total: current ? worth(current) : point.total,
+      change: current && previous ? worth(current) - worth(previous) : null,
       changeDetail:
         current && previous
           ? formatMonth(previous.month) + " to " + formatMonth(current.month)

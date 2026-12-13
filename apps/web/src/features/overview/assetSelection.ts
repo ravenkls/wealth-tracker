@@ -9,6 +9,10 @@ export const assetOptions = [
 ] as const satisfies readonly { key: NetWorthAsset; field: string; label: string }[];
 export type AssetKind = NetWorthAsset;
 export const allAssets: AssetKind[] = assetOptions.map((asset) => asset.key);
+const withoutPensions: AssetKind[] = allAssets.filter((asset) => asset !== "pensions");
+/** The asset classes that count, given the app-wide pensions choice. */
+export const countedAssets = (includePensions: boolean) =>
+  includePensions ? allAssets : withoutPensions;
 export function selectedAssets(selection: readonly AssetKind[]) {
   return assetOptions.filter((asset) => selection.includes(asset.key));
 }

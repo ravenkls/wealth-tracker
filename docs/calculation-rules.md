@@ -8,6 +8,8 @@ These are the user-approved adaptations of the spreadsheet, implemented in `pack
 
 Net cash includes signed Cash and Debt balances. Cash/Debt reclassification does not change totals or historical records. Brokerage cash stays in investments, and holdings are not added again to the account total. One active snapshot exists per literal `YYYY-MM`, with previous revisions retained. Europe/London determines the current month and year; UTC capture timestamps support inference, not snapshot identity. Charts leave missing months missing.
 
+The app-wide "Include pensions" switch is a display choice only. When it is off, Overview totals and comparisons, the Accounts balance strip and the History charts show `net cash + investments`; recorded snapshots, the History table and every calculation below keep their own stated treatment of pensions.
+
 ## Budget
 
 Monthly income is converted take-home pay plus monthly side income. Preserve the spreadsheet's conversion factors: monthly 1, twice monthly 2, weekly 4.34523783659, fortnightly 2.172618918295, four-weekly 1.0833333333. Annual expenses/saving allocations are divided by 12. Values are rounded to pence.

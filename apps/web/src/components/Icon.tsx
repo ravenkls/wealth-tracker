@@ -26,6 +26,7 @@ const paths = {
   logout: "M14 4h5v16h-5 M10 8l-4 4 4 4 M6 12h9",
   edit: "M4 20h4L19 9l-4-4L4 16z",
   key: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M11 13l9-9 M16 8l3 3",
+  hourglass: "M6 3h12 M6 21h12 M7 3v3l5 6 5-6V3 M7 21v-3l5-6 5 6v3",
 };
 export type IconName = keyof typeof paths;
 export function Icon({

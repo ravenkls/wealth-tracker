@@ -63,7 +63,7 @@ export function ChartEmpty({ children }: { readonly children: ReactNode }) {
 export const tooltipStyle = {
   background: "var(--chart-surface)",
   border: "1px solid var(--chart-border)",
-  borderRadius: 7,
+  borderRadius: 12,
   color: "var(--chart-text)",
   fontSize: 12,
   maxWidth: 280,

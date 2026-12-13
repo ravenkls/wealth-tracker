@@ -15,7 +15,7 @@ import {
 import { alpha, useTheme } from "@mui/material/styles";
 import { month, trackBudget, type BudgetPlan } from "@wealth/domain";
 import { TimelineChart } from "../../components/charts/TimelineChart";
-import { colors, shortMonth } from "../../components/charts/chartData";
+import { colors, otherColor, shortMonth } from "../../components/charts/chartData";
 import { compactCurrencyMoney } from "../../components/charts/ChartFrame";
 import { categoryColour } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
@@ -23,7 +23,7 @@ import type { Analysis } from "./ledgerModel";
 import { trackingStatuses } from "./BudgetTracking";
 import { grid, MerchantLink, Muted, Section } from "./parts";
 
-const OTHER = "#5d6673";
+const OTHER = otherColor;
 const cellMoney = (value: number, currency: string) =>
   value >= 100000
     ? compactCurrencyMoney(value, currency)

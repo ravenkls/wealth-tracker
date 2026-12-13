@@ -10,25 +10,22 @@ import {
 import type { BudgetPlan, HistoryRange, Month, Snapshot } from "@wealth/domain";
 import type { AppData } from "../../lib/data";
 
+// Series colours are CSS variables so each theme supplies its own checked steps.
+const slot = (index: number) => `var(--series-${index})`;
+export const otherColor = "var(--series-other)";
 export const colors = {
-  cash: "#98abd2",
-  investments: "#8dbca5",
-  pensions: "#d4ac7c",
-  saved: "#8dbca5",
-  spending: "#d4ac7c",
-  negative: "#dc9295",
+  cash: slot(1),
+  pensions: slot(4),
+  investments: slot(3),
+  saved: slot(3),
+  spending: slot(2),
+  negative: slot(8),
   total: "var(--chart-total)",
 };
-export const palette = [
-  colors.investments,
-  colors.cash,
-  colors.pensions,
-  "#c795b2",
-  "#a8bec4",
-  "#b3a6ca",
-  "#b7bd87",
-  "#7e8795",
-];
+export const palette = [1, 2, 3, 4, 5, 6, 7, 8].map(slot);
+/** A translucent wash of a colour, which may itself be a CSS variable. */
+export const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${Math.round(amount * 100)}%, transparent)`;
 export interface AmountPoint {
   id: string;
   name: string;
@@ -145,7 +142,7 @@ export function budgetChartData(plan: BudgetPlan, latest: Snapshot | null) {
         value: summary.investmentAllocation,
         color: colors.investments,
       },
-      { id: "remainder", name: "Unallocated", value: summary.remainder ?? 0, color: "#7e8795" },
+      { id: "remainder", name: "Unallocated", value: summary.remainder ?? 0, color: otherColor },
     );
   return {
     summary,

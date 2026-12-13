@@ -17,14 +17,14 @@ import {
   type Snapshot,
 } from "@wealth/domain";
 import { ChartFrame, ChartEmpty, tooltipStyle } from "../../components/charts/ChartFrame";
-import { colors, categoryColor } from "../../components/charts/chartData";
+import { colors, categoryColor, otherColor } from "../../components/charts/chartData";
 
 function nodeColor(node: BudgetFlowNode) {
   if (node.kind === "shortfall") return colors.negative;
   if (node.kind === "expense") return categoryColor(node.name);
   if (node.kind === "cash" || node.kind === "income") return colors.cash;
   if (node.kind === "investment" || node.kind === "saving") return colors.investments;
-  return "#88929f";
+  return otherColor;
 }
 function FlowNode({
   x,

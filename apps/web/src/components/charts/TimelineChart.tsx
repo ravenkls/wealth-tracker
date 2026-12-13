@@ -1,5 +1,4 @@
 import { Box, Stack, Typography } from "@mui/material";
-import { darken, useTheme } from "@mui/material/styles";
 import {
   Bar,
   CartesianGrid,
@@ -43,14 +42,6 @@ export function TimelineChart({
   readonly detailKey?: string;
   readonly empty?: string;
 }) {
-  const theme = useTheme();
-  const visibleSeries = series.map((item) => ({
-    ...item,
-    color:
-      theme.palette.mode === "light" && item.type === "line" && item.color.startsWith("#")
-        ? darken(item.color, 0.25)
-        : item.color,
-  }));
   if (!points.some((point) => series.some((item) => typeof point[item.key] === "number")))
     return <ChartEmpty>{empty}</ChartEmpty>;
   return (
@@ -95,15 +86,17 @@ export function TimelineChart({
               itemStyle={{ color: "var(--chart-text)" }}
               cursor={{ stroke: "var(--chart-muted)", fill: "var(--chart-hover)" }}
             />
-            {visibleSeries.map((item) =>
+            {series.map((item) =>
               item.type === "bar" ? (
                 <Bar
                   key={item.key}
                   name={item.name}
                   dataKey={item.key}
                   fill={item.color}
-                  {...(item.stack ? { stackId: item.stack } : {})}
-                  maxBarSize={32}
+                  {...(item.stack
+                    ? { stackId: item.stack, stroke: "var(--chart-surface)", strokeWidth: 1.5 }
+                    : { radius: [4, 4, 0, 0] as [number, number, number, number] })}
+                  maxBarSize={28}
                   isAnimationActive={false}
                 >
                   {item.signed &&
@@ -133,18 +126,34 @@ export function TimelineChart({
         </ResponsiveContainer>
       </Box>
       {showLegend && (
-        <Stack direction="row" sx={{ gap: 2, justifyContent: "center", flexWrap: "wrap", mt: 1 }}>
-          {visibleSeries.map((item) => (
+        <Stack
+          direction="row"
+          sx={{ columnGap: 2, rowGap: 0.5, justifyContent: "center", flexWrap: "wrap", mt: 1 }}
+        >
+          {series.map((item) => (
             <Typography
               key={item.key}
               sx={{
-                borderBottom: "2px solid",
-                borderColor: item.color,
-                pb: 0.5,
+                display: "flex",
+                alignItems: "center",
+                gap: 0.75,
                 fontSize: 12,
                 color: "text.secondary",
               }}
             >
+              <Box
+                component="span"
+                aria-hidden
+                sx={
+                  item.type === "bar"
+                    ? { width: 9, height: 9, borderRadius: "3px", bgcolor: item.color }
+                    : {
+                        width: 14,
+                        borderTop: `2px ${item.dashed ? "dashed" : "solid"}`,
+                        borderColor: item.color,
+                      }
+                }
+              />
               {item.name}
             </Typography>
           ))}

@@ -15,8 +15,8 @@ run "production_security" {
     error_message = "Web assets must be private and credential encryption must rotate."
   }
   assert {
-    condition     = toset([for behavior in aws_cloudfront_distribution.web.ordered_cache_behavior : behavior.path_pattern]) == toset(["/api/*", "/auth/*"])
-    error_message = "API and authentication paths must bypass the SPA cache."
+    condition     = toset([for behavior in aws_cloudfront_distribution.web.ordered_cache_behavior : behavior.path_pattern]) == toset(["/api/*", "/auth/*", "/mcp"])
+    error_message = "API, authentication and MCP paths must bypass the SPA cache."
   }
   assert {
     condition     = aws_scheduler_schedule.endute_sync.schedule_expression == "rate(5 minutes)" && aws_scheduler_schedule.endute_sync.flexible_time_window[0].mode == "OFF"

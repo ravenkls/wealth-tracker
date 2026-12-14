@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { syncedAccountKind } from "@wealth/domain";
 import type { BankConnection, ManualAccount } from "@wealth/domain";
 import type { CredentialCipher } from "../auth/encryption";
 import { EnduteError, type EnduteProvider, type EnduteValuation } from "../integrations/endute";
@@ -196,7 +197,7 @@ export class EnduteService {
         data: {
           id: old?.id ?? randomUUID(),
           name: syncedName(old?.data, value.name),
-          kind: value.kind ?? "cash",
+          kind: syncedAccountKind(old?.data.kind, value.kind),
           archived: false,
           workingBalance: value.balance,
           version: (old?.version ?? 0) + 1,
@@ -280,7 +281,7 @@ export class EnduteService {
         return {
           accountId: account.id,
           name: syncedName(account, value.name),
-          kind: value.kind ?? "cash",
+          kind: syncedAccountKind(account.kind, value.kind),
           balance: value.balance,
           automation: {
             ...account.automation!,

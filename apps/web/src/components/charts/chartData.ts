@@ -16,6 +16,7 @@ export const otherColor = "var(--series-other)";
 export const uncategorisedColor = "var(--series-none)";
 export const colors = {
   cash: slot(1),
+  savings: slot(7),
   pensions: slot(4),
   investments: slot(3),
   saved: slot(3),

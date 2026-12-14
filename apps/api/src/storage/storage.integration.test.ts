@@ -611,7 +611,7 @@ it("records all manual asset types, preserves old classifications and recomputes
   ).toBe("cash");
   await expect(
     wealth.saveAccount(owner, { ...debt, kind: "investment", expectedVersion: 3 }),
-  ).rejects.toThrow("Only Cash and Debt");
+  ).rejects.toThrow("Only Cash, Cash savings and Debt");
   expect(
     (await wealth.saveAccount(owner, { ...debt, kind: "cash", expectedVersion: 3 })).kind,
   ).toBe("cash");
@@ -1617,6 +1617,32 @@ it("keeps a renamed Endute account's name through refresh and reselection", asyn
     archived: false,
     automation: { renamed: true },
   });
+});
+
+it("keeps a synced account marked as cash savings through refresh, reselection and recording", async () => {
+  const f = await enduteFixture();
+  await f.service.select(f.owner, "endute", ["bank"], 1);
+  const account = (await store.accounts.list(f.owner))[0]!;
+  const { WealthService } = await import("../application/wealth-service");
+  const marked = await new WealthService(store).renameAccount(f.owner, {
+    id: account.id,
+    name: account.data.name,
+    kind: "savings",
+    expectedVersion: account.version,
+  });
+  expect(marked).toMatchObject({ kind: "savings", name: account.data.name });
+  // Only the type changed, so the provider still names the account.
+  expect(marked.automation?.renamed).toBeUndefined();
+  await f.service.refresh(f.owner, "endute");
+  await f.service.select(
+    f.owner,
+    "endute",
+    ["bank"],
+    (await store.banks.get(f.owner, "endute"))!.version,
+  );
+  const kept = (await store.accounts.get(f.owner, account.id))!.data;
+  expect(kept.kind).toBe("savings");
+  expect((await f.service.snapshotBalances(f.owner, [kept]))[0]?.kind).toBe("savings");
 });
 
 it("persists Endute throttling and prevents concurrent refresh or disconnect", async () => {

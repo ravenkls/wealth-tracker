@@ -107,7 +107,9 @@ function AccountDialog({
                   ? "Enter amounts owed as negative balances."
                   : kind === "investment"
                     ? "Included in net worth. Savings and spending metrics are unavailable for intervals involving manual investments."
-                    : undefined
+                    : kind === "savings"
+                      ? "Counts as cash in your net worth, and is shown apart from everyday cash."
+                      : undefined
               }
               value={kind}
               onChange={(event) => setKind(event.target.value as ManualAccountKind)}

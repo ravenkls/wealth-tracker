@@ -31,7 +31,7 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
           id: account.id,
           name: account.name + (account.workingBalance == null ? " (last recorded)" : ""),
           value: balance,
-          asset: accountAsset(account.kind),
+          asset: account.kind === "savings" ? ("savings" as const) : accountAsset(account.kind),
         },
       ];
     });

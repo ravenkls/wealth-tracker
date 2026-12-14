@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { holdsCash } from "./account-types";
 import { monthlyLine } from "./budget";
 import { sumMoney, pence } from "./money";
 import type { BudgetPlan, Snapshot } from "./models";
@@ -15,7 +16,7 @@ export function emergencyCoverage(plan: BudgetPlan, snapshots: readonly Snapshot
       : null;
   const points = snapshots.map((snapshot) => {
     const balances = accountIds.map((id) =>
-      snapshot.balances.find((balance) => balance.accountId === id && balance.kind === "cash"),
+      snapshot.balances.find((balance) => balance.accountId === id && holdsCash(balance.kind)),
     );
     const missing = balances.some((balance) => !balance);
     const balance =

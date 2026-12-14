@@ -4,24 +4,50 @@ import { colors, tint } from "../../components/charts/chartData";
 import { ChartEmpty, chartMoney } from "../../components/charts/ChartFrame";
 import { formatPounds } from "../../lib/money";
 import { balanceComposition, foldRows } from "./balanceComposition";
-import type { BalanceAsset, BalanceRow } from "./balanceComposition";
+import type { BalanceAsset, BalanceComposition, BalanceRow } from "./balanceComposition";
 
 const labels: Record<BalanceAsset, string> = {
   cash: "Cash",
+  savings: "Cash savings",
   investments: "Investments",
   pensions: "Pensions",
 };
+const inSentence = (asset: BalanceAsset) => labels[asset].toLowerCase();
 const groupGap = 5;
 const hatch = (line: string, spacing: number) =>
   `repeating-linear-gradient(135deg, ${line} 0 1.5px, transparent 1.5px ${spacing}px)`;
-// Cash that is owed stays in place but is hollowed out: dimmed towards the card, with fine lines.
-const owedFill = `${hatch(tint(colors.cash, 0.5), 7)}, color-mix(in srgb, var(--chart-surface) 76%, transparent)`;
+// Money that is owed stays in place but is hollowed out: dimmed towards the card, with fine lines
+// in the colour of whatever it is taken from.
+const owedFill = (color: string) =>
+  `${hatch(tint(color, 0.5), 7)}, color-mix(in srgb, var(--chart-surface) 76%, transparent)`;
 const easing = {
   transition: "flex-grow .45s ease, margin-left .45s ease",
   "@media (prefers-reduced-motion: reduce)": { transition: "none" },
 };
 const percent = (share: number) =>
   share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
+const listed = (items: readonly string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "");
+
+/** What the debts do to what is held, as the end of the sentence under the bar. */
+function owedEffect(figures: BalanceComposition) {
+  const drawn = figures.groups.filter((group) => group.owed > 0);
+  const last = drawn.at(-1);
+  if (!last) return "with nothing held to pay it from";
+  if (figures.shortfall > 0)
+    return `${formatPounds(figures.shortfall)} more than the ${listed(drawn.map((group) => inSentence(group.asset)))} you hold`;
+  if (drawn.length === 1 && last.asset === "cash" && last.owed < last.total)
+    return `leaves ${formatPounds(figures.cashAfterDebts)} of cash that is yours`;
+  const emptied = drawn.filter((group) => group.owed === group.total);
+  return `takes ${[
+    ...(emptied.length
+      ? [`all of your ${listed(emptied.map((group) => inSentence(group.asset)))}`]
+      : []),
+    ...(last.owed < last.total
+      ? [`${formatPounds(last.owed)} of your ${inSentence(last.asset)}`]
+      : []),
+  ].join(", plus ")}`;
+}
 
 function Stat({ label, value }: { readonly label: string; readonly value: string }) {
   return (
@@ -68,7 +94,11 @@ function Section({
   readonly share?: string;
   readonly total: string;
   readonly rows: readonly BalanceRow[];
-  readonly footer?: { readonly label: string; readonly value: string };
+  readonly footer?: readonly {
+    readonly swatch?: ReactNode;
+    readonly label: string;
+    readonly value: string;
+  }[];
 }) {
   const { shown, folded } = foldRows(rows, 8);
   const line = { display: "flex", justifyContent: "space-between", gap: 1.5, fontSize: 13 };
@@ -153,14 +183,29 @@ function Section({
           </Tooltip>
         )}
       </Box>
-      {footer && (
+      {!!footer?.length && (
         <Box
-          sx={{ ...line, fontWeight: 600, mt: 1.25, pt: 1, borderTop: 1, borderColor: "divider" }}
+          sx={{
+            display: "grid",
+            rowGap: 0.5,
+            fontWeight: 600,
+            mt: 1.25,
+            pt: 1,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
         >
-          <span>{footer.label}</span>
-          <Box component="span" sx={{ whiteSpace: "nowrap" }}>
-            {footer.value}
-          </Box>
+          {footer.map((item) => (
+            <Box key={item.label} sx={line}>
+              <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                {item.swatch}
+                {item.label}
+              </Box>
+              <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+                {item.value}
+              </Box>
+            </Box>
+          ))}
         </Box>
       )}
     </Box>
@@ -168,9 +213,9 @@ function Section({
 }
 
 /**
- * Everything held as one bar, a slice per account, with what is owed hollowed out of the cash it
- * will be paid from. The lists underneath carry every exact figure, so the bar is decoration to a
- * screen reader.
+ * Everything held as one bar, a slice per account, with what is owed hollowed out of what it will
+ * be paid from: cash first, then cash savings, then investments. The lists underneath carry every
+ * exact figure, so the bar is decoration to a screen reader.
  */
 export function BalanceStrip({
   rows,
@@ -191,8 +236,11 @@ export function BalanceStrip({
   const { groups, debts } = figures;
   const group = (asset: BalanceAsset) => groups.find((item) => item.asset === asset);
   const cash = group("cash"),
+    savings = group("savings"),
     investments = group("investments"),
     pensions = group("pensions");
+  // The groups debts reach, in order: every one but the last is taken whole.
+  const drawn = groups.filter((item) => item.owed > 0);
   const section = (item: NonNullable<typeof cash>) => (
     <Section
       swatch={<Swatch color={colors[item.asset]} />}
@@ -297,28 +345,32 @@ export function BalanceStrip({
                     />
                   </Tooltip>
                 ))}
-                {item.asset === "cash" && figures.covered > 0 && (
-                  <Tooltip
-                    arrow
-                    title={`Owed · ${chartMoney(figures.owed)} · ${percent(figures.covered / figures.cash)} of your cash`}
-                  >
-                    <Box
-                      sx={{
-                        position: "absolute",
-                        top: 0,
-                        bottom: 0,
-                        right: 0,
-                        width: `${(figures.covered / figures.cash) * 100}%`,
-                        background: owedFill,
-                      }}
-                    />
-                  </Tooltip>
-                )}
+                {drawn
+                  .filter((taken) => taken.asset === item.asset)
+                  .map((taken) => (
+                    <Tooltip
+                      key="owed"
+                      arrow
+                      title={`Owed · ${chartMoney(taken.owed)} · ${percent(taken.owed / taken.total)} of your ${inSentence(taken.asset)}`}
+                    >
+                      {/* From the left, so the hollow runs unbroken from one group into the next. */}
+                      <Box
+                        sx={{
+                          position: "absolute",
+                          top: 0,
+                          bottom: 0,
+                          left: 0,
+                          width: `${(taken.owed / taken.total) * 100}%`,
+                          background: owedFill(colors[taken.asset]),
+                        }}
+                      />
+                    </Tooltip>
+                  ))}
               </Box>
             ))}
           </Box>
           {figures.covered > 0 && (
-            // The same widths again, so the bracket sits exactly under the hollowed-out cash.
+            // The same widths again, so the bracket sits exactly under everything hollowed out.
             <Box sx={{ display: "flex", gap: `${groupGap}px`, height: 7, mt: "6px" }}>
               {bar.map((item) => (
                 <Box
@@ -332,22 +384,34 @@ export function BalanceStrip({
                     ...easing,
                   }}
                 >
-                  {item.asset === "cash" && (
-                    <Box
-                      sx={{
-                        position: "absolute",
-                        top: 0,
-                        right: 0,
-                        width: `${(figures.covered / figures.cash) * 100}%`,
-                        height: 5,
-                        border: "1.5px solid",
-                        borderTop: 0,
-                        borderColor: "error.main",
-                        borderRadius: "0 0 4px 4px",
-                        opacity: 0.8,
-                      }}
-                    />
-                  )}
+                  {drawn
+                    .filter((taken) => taken.asset === item.asset)
+                    .map((taken) => {
+                      const first = taken === drawn[0],
+                        last = taken === drawn.at(-1);
+                      return (
+                        <Box
+                          key="owed"
+                          sx={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            // Short of the last group, it carries on across the gap to the next.
+                            width: last
+                              ? `${(taken.owed / taken.total) * 100}%`
+                              : `calc(100% + ${groupGap}px)`,
+                            height: 5,
+                            border: "1.5px solid",
+                            borderTop: 0,
+                            ...(first ? {} : { borderLeft: 0 }),
+                            ...(last ? {} : { borderRight: 0 }),
+                            borderColor: "error.main",
+                            borderRadius: `0 0 ${last ? 4 : 0}px ${first ? 4 : 0}px`,
+                            opacity: 0.8,
+                          }}
+                        />
+                      );
+                    })}
                 </Box>
               ))}
             </Box>
@@ -359,11 +423,7 @@ export function BalanceStrip({
           <Box component="span" sx={{ color: "error.main" }}>
             {formatPounds(figures.owed)} owed
           </Box>
-          {figures.shortfall > 0
-            ? figures.cash > 0
-              ? ` · ${formatPounds(figures.shortfall)} more than the cash you hold`
-              : " · with no cash held against it"
-            : ` · leaves ${formatPounds(figures.cashAfterDebts)} of cash that is yours`}
+          {` · ${owedEffect(figures)}`}
         </Typography>
       )}
       {/* Newspaper columns: the sections pack into as many as fit, balanced in height. */}
@@ -380,15 +440,28 @@ export function BalanceStrip({
         {cash && section(cash)}
         {debts.length > 0 && (
           <Section
-            swatch={<Swatch color={colors.cash} owed />}
-            title={cash ? "Owed against cash" : "Owed"}
+            swatch={<Swatch color={colors[drawn[0]?.asset ?? "cash"]} owed />}
+            title="Owed"
             total={`− ${formatPounds(figures.owed)}`}
             rows={debts}
-            {...(cash
-              ? { footer: { label: "Cash after debts", value: chartMoney(figures.cashAfterDebts) } }
-              : {})}
+            footer={
+              drawn.length === 1 && drawn[0]!.asset === "cash" && !figures.shortfall
+                ? [{ label: "Cash after debts", value: chartMoney(figures.cashAfterDebts) }]
+                : // Reaching past cash, it says how much comes out of each, in that group's colour.
+                  [
+                    ...drawn.map((taken) => ({
+                      swatch: <Swatch color={colors[taken.asset]} owed />,
+                      label: `From ${inSentence(taken.asset)}`,
+                      value: chartMoney(taken.owed),
+                    })),
+                    ...(drawn.length && figures.shortfall
+                      ? [{ label: "Not covered", value: chartMoney(figures.shortfall) }]
+                      : []),
+                  ]
+            }
           />
         )}
+        {savings && section(savings)}
         {investments && section(investments)}
         {pensions && section(pensions)}
       </Box>

@@ -20,7 +20,13 @@ export const period = z.string().transform((value, ctx) => {
 export const identifier = z.string().min(1).max(200);
 export const expectedVersion = z.number().int().min(0);
 const accountName = z.string().trim().min(1).max(100);
-export const renameAccountInput = z.object({ id: z.uuid(), name: accountName, expectedVersion });
+export const renameAccountInput = z.object({
+  id: z.uuid(),
+  name: accountName,
+  // Whether held cash counts as everyday cash or as savings; the one choice a synced account allows.
+  kind: z.enum(["cash", "savings"]).optional(),
+  expectedVersion,
+});
 export const accountInput = z.object({
   id: z.uuid(),
   name: accountName,

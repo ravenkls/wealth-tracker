@@ -108,7 +108,7 @@ export function bankRows(
       name: account.name,
       ...(warning ? { warning } : {}),
       provider,
-      type: account.kind === "debt" ? "Debt" : "Cash",
+      type: accountKindLabels[account.kind],
       total: account.workingBalance ?? null,
       fetchedAt:
         connection.valuation?.balances.find(

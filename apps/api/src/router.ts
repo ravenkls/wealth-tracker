@@ -266,13 +266,13 @@ export function createRouter(d: ApiDependencies) {
     accounts: router({
       save: protectedProcedure
         .meta({
-          mcp: 'Create a manual account (new UUID as id, expectedVersion 0) or update one (its current version). Sends the whole account: name, kind, archived and optionally workingBalance in pence; omit workingBalance to keep it. Debts are kind "debt" with a negative balance. Only cash and debt can be switched after creation. An account synced from a bank connection cannot be edited here. Archive instead of deleting; history is preserved.',
+          mcp: 'Create a manual account (new UUID as id, expectedVersion 0) or update one (its current version). Sends the whole account: name, kind, archived and optionally workingBalance in pence; omit workingBalance to keep it. Debts are kind "debt" with a negative balance; cash set aside as savings is kind "savings", which still counts as cash in net worth. Only cash, savings and debt can be switched after creation. An account synced from a bank connection cannot be edited here. Archive instead of deleting; history is preserved.',
         })
         .input(accountInput)
         .mutation(({ ctx, input }) => run(() => d.wealth.saveAccount(ctx.user.userId, input))),
       rename: protectedProcedure
         .meta({
-          mcp: "Rename any account, including one synced from a bank connection. expectedVersion is the account's current version.",
+          mcp: 'Rename any account, including one synced from a bank connection. Optionally pass kind "savings" or "cash" to mark held cash as cash savings or back; a bank refresh keeps that choice. expectedVersion is the account\'s current version.',
         })
         .input(renameAccountInput)
         .mutation(({ ctx, input }) => run(() => d.wealth.renameAccount(ctx.user.userId, input))),

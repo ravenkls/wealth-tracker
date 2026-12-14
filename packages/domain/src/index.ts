@@ -7,6 +7,8 @@ export {
   manualAccountKinds,
   accountKindLabels,
   isCashAccount,
+  holdsCash,
+  syncedAccountKind,
   accountAsset,
   hasManualBalance,
 } from "./account-types";

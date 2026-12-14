@@ -1,13 +1,34 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountAsset,
   calculateNetWorth,
   formatGbp,
   formatMonth,
+  holdsCash,
+  isCashAccount,
   month,
   parseGbp,
   pence,
   sumMoney,
+  syncedAccountKind,
 } from "./index";
+
+describe("cash savings accounts", () => {
+  it("count as cash that is held", () => {
+    expect(accountAsset("savings")).toBe("cash");
+    expect(isCashAccount("savings")).toBe(true);
+    expect(holdsCash("savings")).toBe(true);
+    expect(holdsCash("debt")).toBe(false);
+  });
+  it("stay savings when a bank reports them as cash, unless the bank says they are owed", () => {
+    expect(syncedAccountKind("savings", "cash")).toBe("savings");
+    expect(syncedAccountKind("savings", undefined)).toBe("savings");
+    expect(syncedAccountKind("savings", "debt")).toBe("debt");
+    expect(syncedAccountKind("cash", "cash")).toBe("cash");
+    expect(syncedAccountKind("debt", "cash")).toBe("cash");
+    expect(syncedAccountKind(undefined, null)).toBe("cash");
+  });
+});
 
 describe("GBP amounts", () => {
   it("preserves pennies when formatting the full supported range", () => {

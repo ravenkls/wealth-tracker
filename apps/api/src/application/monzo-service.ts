@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { syncedAccountKind } from "@wealth/domain";
 import type { BankConnection, ManualAccount, Pence, PublicBankConnection } from "@wealth/domain";
 import type { CredentialCipher } from "../auth/encryption";
 import { hash, token } from "../auth/tokens";
@@ -30,7 +31,7 @@ export const syncedName = (account: ManualAccount | undefined, providerName: str
   account?.automation?.renamed ? account.name : providerName;
 export function syncedAccount(
   record: AccountRecord,
-  balance: { name: string; kind?: ManualAccount["kind"] | null; balance: Pence } | undefined,
+  balance: { name: string; kind?: "cash" | "debt" | null; balance: Pence } | undefined,
 ) {
   const { unsynced: _unsynced, ...automation } = record.data.automation!;
   return {
@@ -42,7 +43,7 @@ export function syncedAccount(
       ...(balance
         ? {
             name: syncedName(record.data, balance.name),
-            kind: balance.kind ?? "cash",
+            kind: syncedAccountKind(record.data.kind, balance.kind),
             workingBalance: balance.balance,
           }
         : {}),
@@ -307,7 +308,7 @@ export class MonzoService {
         data: {
           id: old?.id ?? randomUUID(),
           name: syncedName(old?.data, value.name),
-          kind: value.kind ?? "cash",
+          kind: syncedAccountKind(old?.data.kind, value.kind),
           archived: false,
           workingBalance: value.balance,
           version: (old?.version ?? 0) + 1,
@@ -400,7 +401,7 @@ export class MonzoService {
         return {
           accountId: account.id,
           name: syncedName(account, value.name),
-          kind: value.kind ?? "cash",
+          kind: syncedAccountKind(account.kind, value.kind),
           balance: value.balance,
           automation: { ...account.automation!, fetchedAt: bank.valuation!.fetchedAt },
         };

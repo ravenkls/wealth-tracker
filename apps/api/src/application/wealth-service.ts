@@ -3,6 +3,7 @@ import {
   readingAt,
   savingsConnectionIds,
   isCashAccount,
+  holdsCash,
   inferSavings,
   projectSavings,
   normalizeBudgetCategories,
@@ -44,7 +45,7 @@ export class WealthService {
       !(isCashAccount(existing.data.kind) && isCashAccount(input.kind))
     )
       throw new InputError(
-        "Only Cash and Debt can be switched after creation. Archive this account and create a new one to change its asset type.",
+        "Only Cash, Cash savings and Debt can be switched after creation. Archive this account and create a new one to change its asset type.",
       );
     const data: ManualAccount = {
       id: input.id,
@@ -71,16 +72,27 @@ export class WealthService {
   }
   async renameAccount(
     userId: string,
-    input: { id: string; name: string; expectedVersion: number },
+    input: {
+      id: string;
+      name: string;
+      kind?: "cash" | "savings" | undefined;
+      expectedVersion: number;
+    },
   ) {
     const existing = await this.store.accounts.get(userId, input.id);
     if (!existing) throw new InputError("Account not found.");
     const { automation } = existing.data;
+    if (input.kind && input.kind !== existing.data.kind && !holdsCash(existing.data.kind))
+      throw new InputError("Only a cash account can be marked as cash savings.");
     const data: ManualAccount = {
       ...existing.data,
       name: input.name,
+      ...(input.kind ? { kind: input.kind } : {}),
       version: input.expectedVersion + 1,
-      ...(automation ? { automation: { ...automation, renamed: true } } : {}),
+      // Changing only the type leaves the provider's name in charge.
+      ...(automation && input.name !== existing.data.name
+        ? { automation: { ...automation, renamed: true } }
+        : {}),
     };
     await this.store.accounts.save(userId, input.id, data, input.expectedVersion);
     return data;
@@ -131,7 +143,7 @@ export class WealthService {
     const unchangedRetired = (id: string, prior: string | null | undefined, retired: Set<string>) =>
       id === prior && retired.has(id);
     const reserveIds = new Set(
-      activeAccounts.filter((record) => record.data.kind === "cash").map((record) => record.id),
+      activeAccounts.filter((record) => holdsCash(record.data.kind)).map((record) => record.id),
     );
     if ((plan.emergencyAccountIds ?? []).some((id) => !reserveIds.has(id)))
       throw new InputError("Choose active cash accounts for your emergency reserve.");

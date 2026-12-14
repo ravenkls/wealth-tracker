@@ -55,6 +55,7 @@ export interface ExtraField {
 
 const groups: readonly [ManualAccountKind, string][] = [
   ["cash", "Cash"],
+  ["savings", "Cash savings"],
   ["debt", "Debts"],
   ["investment", "Investments"],
   ["pension", "Pensions"],

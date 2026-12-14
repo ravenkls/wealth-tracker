@@ -341,7 +341,7 @@ export function ConnectionsPanel({
                     setRowMenu(null);
                   }}
                 >
-                  Rename account
+                  Edit account
                 </MenuItem>
               ),
               <MenuItem

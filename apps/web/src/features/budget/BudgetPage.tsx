@@ -7,7 +7,12 @@ import {
 import { BudgetForecastChart } from "./BudgetForecastChart";
 import { ReserveCoverage } from "../reserves/ReserveCoverage";
 import { CategoryCell } from "../../components/table/CategoryCell";
-import { canonicalCategory, normalizeBudgetCategories, isCashAccount } from "@wealth/domain";
+import {
+  canonicalCategory,
+  normalizeBudgetCategories,
+  isCashAccount,
+  holdsCash,
+} from "@wealth/domain";
 import { budgetGroupTotal } from "../../components/table/groupTotals";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -479,13 +484,13 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
                 multiple
                 options={[
                   ...data.accounts
-                    .filter((account) => !account.archived && account.kind === "cash")
+                    .filter((account) => !account.archived && holdsCash(account.kind))
                     .map((account) => account.id),
                   ...emergencyAccountIds.filter(
                     (id) =>
                       !data.accounts.some(
                         (account) =>
-                          account.id === id && !account.archived && account.kind === "cash",
+                          account.id === id && !account.archived && holdsCash(account.kind),
                       ),
                   ),
                 ]}
@@ -494,7 +499,7 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
                   const account = data.accounts.find((item) => item.id === id);
                   return account
                     ? account.name +
-                        (account.archived || account.kind !== "cash" ? " (unavailable)" : "")
+                        (account.archived || !holdsCash(account.kind) ? " (unavailable)" : "")
                     : "Unavailable account";
                 }}
                 onChange={(_, ids) => setEmergencyAccountIds(ids)}

@@ -21,6 +21,14 @@ export class InputError extends Error {
     this.name = "InputError";
   }
 }
+// A newer save elsewhere wins over a follow-up write; the snapshot itself is already stored.
+async function unlessChangedElsewhere(write: Promise<unknown>) {
+  try {
+    await write;
+  } catch (error) {
+    if (!(error instanceof ConflictError)) throw error;
+  }
+}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object")
@@ -67,6 +75,7 @@ export class SnapshotService {
     snapshot: Snapshot,
     input: { expectedVersion: number; operationId: string },
     digest: string,
+    accounts: Parameters<WealthStore["saveSnapshot"]>[5] = [],
   ) {
     if (Buffer.byteLength(JSON.stringify(snapshot), "utf8") > 250000)
       throw new InputError(
@@ -78,6 +87,7 @@ export class SnapshotService {
       input.expectedVersion,
       input.operationId,
       digest,
+      accounts,
     );
   }
   async record(userId: string, input: CurrentSnapshotInput) {
@@ -180,7 +190,60 @@ export class SnapshotService {
       periodIncome: input.periodIncome,
       cashPensionContributions: input.cashPensionContributions,
     };
-    return this.commit(userId, snapshot, input, digest);
+    // A typed balance becomes that account's working balance, so Accounts shows what was just
+    // recorded. Read again here: the bank refresh above may have saved these accounts.
+    const confirmed = (await this.store.accounts.list(userId)).flatMap((record) => {
+      const row = input.balances.find((balance) => balance.accountId === record.id);
+      return row && !record.data.archived && hasManualBalance(record.data)
+        ? [
+            {
+              expectedVersion: record.version,
+              createdAt: record.createdAt,
+              data: { ...record.data, workingBalance: row.balance, version: record.version + 1 },
+            },
+          ]
+        : [];
+    });
+    // One transaction holds a limited number of records; any beyond that follow it.
+    const saved = await this.commit(userId, snapshot, input, digest, confirmed.slice(0, 90));
+    await Promise.all([
+      ...confirmed
+        .slice(90)
+        .map((account) =>
+          unlessChangedElsewhere(
+            this.store.accounts.save(
+              userId,
+              account.data.id,
+              account.data,
+              account.expectedVersion,
+            ),
+          ),
+        ),
+      // Keep the valuation just fetched, so the connection is as current as the snapshot.
+      ...investments.map(async (value) => {
+        const current = await this.store.connections.get(userId, value.connectionId);
+        if (!current || current.data.disconnected) return;
+        await unlessChangedElsewhere(
+          this.store.connections.save(
+            userId,
+            current.id,
+            {
+              ...current.data,
+              version: current.version + 1,
+              valuation: {
+                ...current.data.valuation,
+                total: value.total,
+                cash: value.cash,
+                fetchedAt: value.fetchedAt,
+                positions: value.positions,
+              },
+            },
+            current.version,
+          ),
+        );
+      }),
+    ]);
+    return saved;
   }
   async historical(userId: string, input: HistoricalSnapshotInput) {
     const digest = operationDigest("historical", input);

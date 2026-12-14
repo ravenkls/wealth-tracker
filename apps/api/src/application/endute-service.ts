@@ -5,7 +5,13 @@ import { EnduteError, type EnduteProvider, type EnduteValuation } from "../integ
 import type { WealthStore } from "../storage/records";
 import { ConflictError } from "../storage/errors";
 import { InputError } from "./snapshot-service";
-import { newlyUnsynced, publicBankConnection, syncedAccount, syncedName } from "./monzo-service";
+import {
+  changedAccounts,
+  newlyUnsynced,
+  publicBankConnection,
+  syncedAccount,
+  syncedName,
+} from "./monzo-service";
 
 export class EnduteService {
   constructor(
@@ -107,7 +113,12 @@ export class EnduteService {
       retryAt: null,
       error: warnings.join(" ") || null,
     };
-    await this.store.saveBankAccounts(userId, updated, expectedVersion, updates);
+    await this.store.saveBankAccounts(
+      userId,
+      updated,
+      expectedVersion,
+      changedAccounts(accounts, updates),
+    );
     return publicBankConnection(updated);
   }
 

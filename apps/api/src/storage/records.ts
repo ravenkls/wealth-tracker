@@ -206,9 +206,12 @@ export class WealthStore {
     expectedVersion: number,
     operationId: string,
     digest: string,
+    // Accounts saved with the snapshot, so a recorded balance and the account showing it agree.
+    accounts: { data: ManualAccount; expectedVersion: number; createdAt: string }[] = [],
   ): Promise<Snapshot> {
     const replay = await this.receipt(userId, operationId, digest);
     if (replay) return replay;
+    if (accounts.length > 90) throw new Error("Too many accounts in one update.");
     const record = {
       owner: userId,
       id: snapshot.month,
@@ -240,6 +243,19 @@ export class WealthStore {
               .commit(),
         e.revision.create(revision).commit(),
         e.operation.create(operation).commit(),
+        ...accounts.map((account) =>
+          e.account
+            .put({
+              owner: userId,
+              id: account.data.id,
+              data: account.data,
+              version: account.expectedVersion + 1,
+              createdAt: account.createdAt,
+              updatedAt: snapshot.updatedAt,
+            })
+            .where((a, o) => o.eq(a.version, account.expectedVersion))
+            .commit(),
+        ),
       ])
       .go();
     if (result.canceled) {

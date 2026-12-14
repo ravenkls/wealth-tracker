@@ -56,6 +56,22 @@ export function newlyUnsynced(before: AccountRecord[], after: { data: ManualAcco
   ).length;
 }
 
+/** The accounts a refresh changed. The rest are not saved again, so when they last changed stays true. */
+export function changedAccounts<T extends { data: ManualAccount }>(
+  before: AccountRecord[],
+  after: T[],
+) {
+  return after.filter((update, index) => {
+    const old = before[index]!.data;
+    return (
+      update.data.name !== old.name ||
+      update.data.kind !== old.kind ||
+      update.data.workingBalance !== old.workingBalance ||
+      !!update.data.automation!.unsynced !== !!old.automation!.unsynced
+    );
+  });
+}
+
 export class MonzoService {
   readonly redirectUri: string;
   constructor(
@@ -243,7 +259,12 @@ export class MonzoService {
           ? `${unsynced} Monzo ${unsynced === 1 ? "account or pot is" : "accounts or pots are"} no longer available and now unsynced. Enter their balances manually until they return.`
           : null,
       };
-      await this.store.saveBankAccounts(userId, updated, bank.version, updatedAccounts);
+      await this.store.saveBankAccounts(
+        userId,
+        updated,
+        bank.version,
+        changedAccounts(accounts, updatedAccounts),
+      );
       bank = updated;
       return publicBankConnection(bank);
     } catch (error) {

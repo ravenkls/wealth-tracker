@@ -205,6 +205,99 @@ it("blocks valuation failures, replays committed saves and keeps provider values
   expect(await store.revisions.list(`${owner}/2026-09`)).toHaveLength(2);
 });
 
+it("makes recorded balances the accounts' working balances and keeps the fetched valuation", async () => {
+  const { SnapshotService } = await import("../application/snapshot-service");
+  const { ConnectionService } = await import("../application/connection-service");
+  const { LocalCredentialCipher } = await import("../auth/encryption");
+  const owner = "recorded-balances-test",
+    typed = randomUUID(),
+    archived = randomUUID();
+  const cipher = new LocalCredentialCipher(Buffer.alloc(32, 3).toString("base64"));
+  const valuation = { total: pence(50000), fetchedAt: "2026-09-01T12:00:00Z" };
+  const provider: import("../integrations/trading212").InvestmentProvider = {
+    value: async () => ({
+      providerId: "recorded-212",
+      cash: pence(1000),
+      positions: [
+        { ticker: "ABC", name: "Example", quantity: 1, value: pence(valuation.total - 1000) },
+      ],
+      ...valuation,
+    }),
+    transactions: async () => ({ events: [], nextPage: null }),
+    dividends: async () => ({ events: [], nextPage: null }),
+  };
+  await store.accounts.save(
+    owner,
+    typed,
+    {
+      id: typed,
+      name: "Pot",
+      kind: "cash",
+      archived: false,
+      workingBalance: pence(900),
+      version: 1,
+    },
+    0,
+  );
+  await store.accounts.save(
+    owner,
+    archived,
+    {
+      id: archived,
+      name: "Old",
+      kind: "cash",
+      archived: true,
+      workingBalance: pence(7),
+      version: 1,
+    },
+    0,
+  );
+  await new ConnectionService(store, provider, cipher).connect(owner, {
+    name: "Invest",
+    accountType: "invest",
+    apiKey: "test",
+    apiSecret: "test",
+  });
+  Object.assign(valuation, { total: pence(42000), fetchedAt: "2026-09-28T12:00:00Z" });
+  const service = new SnapshotService(
+    store,
+    provider,
+    cipher,
+    () => new Date("2026-09-28T12:00:00Z"),
+  );
+  const input = {
+    month: month("2026-09"),
+    expectedVersion: 0,
+    operationId: randomUUID(),
+    replaceConfirmed: false,
+    notes: "",
+    balances: [{ accountId: typed, balance: pence(2500) }],
+    periodIncome: null,
+    cashPensionContributions: null,
+  };
+  const saved = await service.record(owner, input);
+  const account = (await store.accounts.get(owner, typed))!;
+  expect(account).toMatchObject({ version: 2, updatedAt: saved.updatedAt });
+  expect(account.data).toMatchObject({ workingBalance: 2500, version: 2, name: "Pot" });
+  expect((await store.accounts.get(owner, archived))!).toMatchObject({
+    version: 1,
+    data: { workingBalance: 7 },
+  });
+  const connection = (await store.connections.get(owner, "recorded-212"))!;
+  expect(connection.data.valuation).toMatchObject({
+    name: "Invest",
+    total: 42000,
+    cash: 1000,
+    fetchedAt: "2026-09-28T12:00:00Z",
+    positions: [{ ticker: "ABC", value: 41000 }],
+  });
+  expect(connection.data.encryptedCredentials).toBeTruthy();
+  // A retry of the same save returns the stored snapshot and writes nothing again.
+  await service.record(owner, input);
+  expect((await store.accounts.get(owner, typed))!.version).toBe(2);
+  expect((await store.connections.get(owner, "recorded-212"))!.version).toBe(connection.version);
+});
+
 it("resumes provider history after rate limiting without losing its completed pages", async () => {
   const { ConnectionService } = await import("../application/connection-service");
   const { LocalCredentialCipher } = await import("../auth/encryption");
@@ -508,7 +601,8 @@ it("records all manual asset types, preserves old classifications and recomputes
     total: 830000,
   });
   const cash = accounts[0]!;
-  const debt = await wealth.saveAccount(owner, { ...cash, kind: "debt", expectedVersion: 1 });
+  // Recording saved each typed account once more.
+  const debt = await wealth.saveAccount(owner, { ...cash, kind: "debt", expectedVersion: 2 });
   expect(debt.workingBalance).toBe(100000);
   expect(
     (await store.snapshots.get(owner, input.month))?.data.balances.find(
@@ -516,10 +610,10 @@ it("records all manual asset types, preserves old classifications and recomputes
     )?.kind,
   ).toBe("cash");
   await expect(
-    wealth.saveAccount(owner, { ...debt, kind: "investment", expectedVersion: 2 }),
+    wealth.saveAccount(owner, { ...debt, kind: "investment", expectedVersion: 3 }),
   ).rejects.toThrow("Only Cash and Debt");
   expect(
-    (await wealth.saveAccount(owner, { ...debt, kind: "cash", expectedVersion: 2 })).kind,
+    (await wealth.saveAccount(owner, { ...debt, kind: "cash", expectedVersion: 3 })).kind,
   ).toBe("cash");
   provider.value = async () => {
     throw new Error("Do not refetch during corrections");
@@ -843,11 +937,14 @@ it("unsyncs missing pots only after a successful complete refresh", async () => 
   expect((await store.accounts.list(f.owner))[0]?.data.archived).toBe(false);
   f.provider.value.mockResolvedValue({ balances: [], fetchedAt: "2026-09-28T12:00:00Z" });
   await f.service.refresh(f.owner, id);
-  expect((await store.accounts.list(f.owner))[0]?.data).toMatchObject({
+  const unsynced = (await store.accounts.list(f.owner))[0]!;
+  expect(unsynced.data).toMatchObject({
     archived: false,
     automation: { unsynced: true },
     workingBalance: 20000,
   });
+  await f.service.refresh(f.owner, id);
+  expect((await store.accounts.list(f.owner))[0]).toEqual(unsynced);
 });
 it("records live Monzo cash, blocks failures, and prevents edits to recorded automated balances", async () => {
   const f = await monzoFixture();
@@ -1475,6 +1572,10 @@ it("retains balances on incomplete Endute data and unsyncs only truly absent acc
     automation: { unsynced: true },
     workingBalance: 120000,
   });
+  // A later refresh has nothing new for it, so it is not saved again and keeps its timestamp.
+  f.provider.value.mockResolvedValueOnce({ ...f.value, balances: [], accountIds: [] });
+  await f.service.refresh(f.owner, "endute");
+  expect(await store.accounts.get(f.owner, original.id)).toEqual(unsynced);
   const { WealthService } = await import("../application/wealth-service");
   await new WealthService(store).saveAccount(f.owner, {
     ...unsynced.data,

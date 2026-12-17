@@ -1,6 +1,7 @@
 import { categoriesInput, type CategorisationService } from "./application/categorisation";
 import { merchantName, ruleInput } from "./application/rules";
 import type { EnduteTransactionsService } from "./application/endute-transactions";
+import type { InsightsService } from "./application/insights-service";
 import type { EnduteService } from "./application/endute-service";
 import { EnduteError } from "./integrations/endute";
 import type { MonzoService } from "./application/monzo-service";
@@ -89,6 +90,7 @@ export interface ApiDependencies {
     | "deleteRule"
   >;
   readonly analysis?: Pick<EnduteTransactionsService, "status" | "list" | "sync" | "exclude">;
+  readonly insights?: Pick<InsightsService, "get" | "request">;
   readonly endute?: Pick<EnduteService, "connect" | "refresh" | "select" | "disconnect">;
   readonly monzo?: Pick<MonzoService, "start" | "refresh" | "select" | "disconnect">;
   readonly isDatabaseReady: () => Promise<boolean>;
@@ -163,6 +165,10 @@ export function createRouter(d: ApiDependencies) {
   const analysis = () => {
     if (!d.analysis) throw new InputError("Analysis is unavailable.");
     return d.analysis;
+  };
+  const insights = () => {
+    if (!d.insights) throw new InputError("Insights are unavailable.");
+    return d.insights;
   };
   const endute = () => {
     if (!d.endute) throw new InputError("Endute tracking is unavailable.");
@@ -330,7 +336,14 @@ export function createRouter(d: ApiDependencies) {
           mcp: "Record this month's net-worth snapshot. Steps: (1) call overview_get; (2) use its currentMonth as month; (3) for every account that is not archived and is not synced (no automation, or automation.unsynced), send a balance, starting from its workingBalance and confirming the figures with the user; (4) set periodIncome and cashPensionContributions as their field descriptions say, confirming with the user; (5) if latestSnapshot is for this month, pass its version as expectedVersion and ask the user before setting replaceConfirmed true, otherwise send 0 and false. The server fetches investment connections and synced bank accounts live during this call, so do not send them and do not refresh connections first (a refresh just beforehand can make this call fail with a wait-and-retry error). Each balance sent also becomes that account's workingBalance, and each investment connection keeps the valuation fetched here. If any live fetch fails nothing is saved; report the error and retry later with the same operationId.",
         })
         .input(currentSnapshotInput)
-        .mutation(({ ctx, input }) => run(() => d.snapshots.record(ctx.user.userId, input))),
+        .mutation(({ ctx, input }) =>
+          run(async () => {
+            const snapshot = await d.snapshots.record(ctx.user.userId, input);
+            // New balances are what the insights are written from. The snapshot is saved either way.
+            await d.insights?.request(ctx.user.userId, "snapshot").catch(() => undefined);
+            return snapshot;
+          }),
+        ),
       historical: protectedProcedure
         .meta({
           mcp: "Record totals for a month before the current one when no per-account detail exists: cash, investments and pensions in pence. If snapshots_list shows the month already has a snapshot, pass its version as expectedVersion and ask the user before setting replaceConfirmed true; otherwise send 0 and false.",
@@ -495,6 +508,18 @@ export function createRouter(d: ApiDependencies) {
         .mutation(({ ctx, input }) =>
           run(() => categorisation().deleteRule(ctx.user.userId, input.id, input.expectedVersion)),
         ),
+    }),
+    insights: router({
+      get: protectedProcedure
+        .meta({
+          mcp: 'The "Worth knowing" insights Gemini wrote from the user\'s balances, budget and transactions: each has a tone (good, bad or neutral), a title, a detail and the app page it relates to. Also when and for which month they were written, whether a new set is being generated (status "generating") and any error from the last attempt. insights is null until the first generation.',
+        })
+        .query(({ ctx }) => run(() => insights().get(ctx.user.userId))),
+      regenerate: protectedProcedure
+        .meta({
+          mcp: "Have Gemini write a fresh set of insights from the current data. This happens by itself whenever a snapshot is recorded, takes a minute or two and uses the AI quota, so only do it when the user asks. Returns straight away with status generating; read insights_get for the result.",
+        })
+        .mutation(({ ctx }) => run(() => insights().request(ctx.user.userId, "manual"))),
     }),
     endute: router({
       connect: protectedProcedure

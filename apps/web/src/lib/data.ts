@@ -11,7 +11,11 @@ export function useAppData(enabled = true) {
 }
 export function useRefresh() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: ["wealth"] });
+  return () => {
+    // A recorded snapshot sets new insights writing, so they are looked up again with the rest.
+    void client.invalidateQueries({ queryKey: ["insights"] });
+    return client.invalidateQueries({ queryKey: ["wealth"] });
+  };
 }
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please retry.";

@@ -73,3 +73,22 @@ it("dispatches the independent category registry so disconnected users can finis
   );
   expect(categorise).toHaveBeenCalledWith("disconnected-user");
 });
+it("runs a requested insights generation for one owner and nothing else", async () => {
+  const jobs = vi.fn<EnduteTransactionStore["jobs"]>(async () => ({ owners: [], next: undefined }));
+  const sync = vi.fn<EnduteTransactionsService["sync"]>(async () => null);
+  const enqueue = vi.fn<(event: EnduteSyncEvent) => Promise<void>>(async () => {});
+  const insights = vi.fn<(owner: string) => Promise<void>>(async () => {});
+  await runEnduteSchedule(
+    { kind: "insights", owner: "a" },
+    { jobs },
+    { sync },
+    enqueue,
+    undefined,
+    undefined,
+    insights,
+  );
+  expect(insights).toHaveBeenCalledWith("a");
+  expect(jobs).not.toHaveBeenCalled();
+  expect(sync).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
+});

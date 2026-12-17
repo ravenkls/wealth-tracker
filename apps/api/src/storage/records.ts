@@ -1,4 +1,5 @@
 import type { TransactionRule } from "../application/rules";
+import type { StoredInsights } from "../application/insights-service";
 import { CategorisationStore } from "./categorisation";
 import { EnduteTransactionStore } from "./endute-transactions";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
@@ -117,6 +118,7 @@ export class WealthStore {
   readonly operations: Records<SaveReceipt>;
   readonly events: Records<CashEvent>;
   readonly rules: Records<TransactionRule>;
+  readonly insights: Records<StoredInsights>;
   constructor(client: DynamoDBDocumentClient, table: string) {
     this.banks = new Records("bankConnection", client, table);
     this.monzoAttempts = monzoAttemptEntity(client, table);
@@ -131,6 +133,7 @@ export class WealthStore {
     this.operations = new Records("operation", client, table);
     this.events = new Records("event", client, table);
     this.rules = new Records("transactionRule", client, table);
+    this.insights = new Records("insights", client, table);
     this.service = wealthService(client, table, {
       bankConnection: this.banks.entity,
       account: this.accounts.entity,

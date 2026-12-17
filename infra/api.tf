@@ -28,13 +28,16 @@ resource "aws_lambda_function" "api" {
   timeout          = 30
   environment {
     variables = {
-      NODE_ENV           = "production"
-      APP_ORIGIN         = "https://${local.domain}"
-      DYNAMODB_TABLE     = aws_dynamodb_table.app.name
-      CREDENTIAL_KEY_ARN = aws_kms_key.credentials.arn
-      GOOGLE_SECRET_ARN  = aws_secretsmanager_secret.google.arn
-      GEMINI_SECRET_ARN  = aws_secretsmanager_secret.gemini.arn
-      GEMINI_MODEL       = "gemini-3.1-flash-lite"
+      NODE_ENV              = "production"
+      APP_ORIGIN            = "https://${local.domain}"
+      DYNAMODB_TABLE        = aws_dynamodb_table.app.name
+      CREDENTIAL_KEY_ARN    = aws_kms_key.credentials.arn
+      GOOGLE_SECRET_ARN     = aws_secretsmanager_secret.google.arn
+      GEMINI_SECRET_ARN     = aws_secretsmanager_secret.gemini.arn
+      GEMINI_MODEL          = "gemini-3.1-flash-lite"
+      GEMINI_INSIGHTS_MODEL = "gemini-3.8-flash"
+      # The private worker's name, written out rather than referenced: the worker copies this block.
+      WORKER_FUNCTION_NAME = "${local.name}-endute-sync"
     }
   }
   depends_on = [aws_iam_role_policy.lambda, aws_cloudwatch_log_group.lambda]

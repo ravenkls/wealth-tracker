@@ -1,5 +1,7 @@
 import { CategorisationService } from "../application/categorisation";
 import { GeminiBatchClient, GeminiError } from "../integrations/gemini";
+import { GeminiChatClient } from "../integrations/gemini-chat";
+import { InsightsService } from "../application/insights-service";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { runEnduteSchedule } from "../application/endute-scheduler";
 import { EnduteTransactionsService } from "../application/endute-transactions";
@@ -38,6 +40,9 @@ const configSchema = z.object({
   GOOGLE_SECRET_ARN: z.string().min(1),
   GEMINI_SECRET_ARN: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-3.1-flash-lite"),
+  GEMINI_INSIGHTS_MODEL: z.string().default("gemini-3.8-flash"),
+  // The private worker, which has the minutes a generation needs.
+  WORKER_FUNCTION_NAME: z.string().optional(),
 });
 async function initialize() {
   const config = configSchema.parse(process.env);
@@ -70,7 +75,7 @@ async function initialize() {
   const analysis = new EnduteTransactionsService(store, enduteClient, cipher);
   const endute = new EnduteService(store, enduteClient, cipher);
   let geminiKey: { value: string; until: number } | undefined;
-  const gemini = new GeminiBatchClient(async () => {
+  const readGeminiKey = async () => {
     if (geminiKey && geminiKey.until > Date.now()) return geminiKey.value;
     try {
       if (!config.GEMINI_SECRET_ARN) throw new Error();
@@ -85,7 +90,8 @@ async function initialize() {
     } catch {
       throw new GeminiError("The server Gemini API key has not been configured.");
     }
-  }, config.GEMINI_MODEL);
+  };
+  const gemini = new GeminiBatchClient(readGeminiKey, config.GEMINI_MODEL);
   const categorisation = new CategorisationService(
     store,
     gemini,
@@ -95,13 +101,32 @@ async function initialize() {
   const tokens = new AccessTokenService(
     new DynamoAccessTokenStore(documents, config.DYNAMODB_TABLE),
   );
+  const wealth = new WealthService(store);
+  const lambda = new LambdaClient({});
+  const insights = new InsightsService(
+    store.insights,
+    wealth,
+    categorisation,
+    new GeminiChatClient(readGeminiKey, config.GEMINI_INSIGHTS_MODEL),
+    !!config.GEMINI_SECRET_ARN && !!config.WORKER_FUNCTION_NAME,
+    async (owner) => {
+      await lambda.send(
+        new InvokeCommand({
+          FunctionName: config.WORKER_FUNCTION_NAME!,
+          InvocationType: "Event",
+          Payload: Buffer.from(JSON.stringify({ kind: "insights", owner })),
+        }),
+      );
+    },
+  );
   const router = createRouter({
     tokens,
     monzo,
     endute,
     analysis,
     categorisation,
-    wealth: new WealthService(store),
+    insights,
+    wealth,
     connections: new ConnectionService(store, provider, cipher),
     snapshots: new SnapshotService(store, provider, cipher, undefined, monzo, endute),
     isDatabaseReady: async () => {
@@ -120,6 +145,8 @@ async function initialize() {
     store,
     analysis,
     categorisation,
+    insights,
+    lambda,
     auth,
     router,
     handleAuth: createAuthRequestHandler(auth, config.APP_ORIGIN, monzo),
@@ -186,10 +213,9 @@ export async function syncHandler(event: unknown) {
     runtime = undefined;
     throw error;
   });
-  const { store, analysis, categorisation } = await runtime;
+  const { store, analysis, categorisation, insights, lambda } = await runtime;
   const functionName = process.env.AWS_LAMBDA_FUNCTION_NAME;
   if (!functionName) throw new Error("Transaction worker function name is missing.");
-  const lambda = new LambdaClient({});
   await runEnduteSchedule(
     event,
     store.transactions,
@@ -205,5 +231,6 @@ export async function syncHandler(event: unknown) {
     },
     (owner) => categorisation.work(owner),
     (after) => store.categorisation.jobs(after),
+    (owner) => insights.run(owner),
   );
 }

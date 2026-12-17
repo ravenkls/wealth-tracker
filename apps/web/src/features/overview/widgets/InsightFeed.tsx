@@ -1,8 +1,18 @@
 import { useState } from "react";
-import { Box, Button, ButtonBase, Paper, Skeleton, Typography, useMediaQuery } from "@mui/material";
+import {
+  Box,
+  Button,
+  ButtonBase,
+  CircularProgress,
+  Paper,
+  Skeleton,
+  Typography,
+  useMediaQuery,
+} from "@mui/material";
 import { Link } from "react-router";
 import { Icon } from "../../../components/Icon";
 import type { Insight } from "../insights";
+import type { GeneratedInsights } from "../useGeneratedInsights";
 import { screenReaderOnly } from "./Widget";
 
 const tones = {
@@ -20,10 +30,12 @@ const tones = {
 export function InsightFeed({
   insights,
   loading,
+  generated,
 }: {
   readonly insights: readonly Insight[];
   // Spending insights are still on their way.
   readonly loading: boolean;
+  readonly generated: GeneratedInsights;
 }) {
   const [expanded, setExpanded] = useState(false);
   // Beside the hero there is room for six; stacked on a phone, four keeps the widgets in reach.
@@ -149,9 +161,54 @@ export function InsightFeed({
         </Typography>
       )}
       {insights.length > limit && (
-        <Box sx={{ px: { xs: 1.25, sm: 1.75 }, mt: "auto", pt: 0.5 }}>
+        <Box sx={{ px: { xs: 1.25, sm: 1.75 }, pt: 0.5 }}>
           <Button size="small" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
             {expanded ? "Show fewer" : `Show all ${insights.length}`}
+          </Button>
+        </Box>
+      )}
+      {generated.available && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 1,
+            mt: "auto",
+            pt: 1.5,
+            pl: { xs: 2, sm: 2.5 },
+            pr: { xs: 1.25, sm: 1.75 },
+          }}
+        >
+          <Typography
+            component={generated.generating ? "output" : "p"}
+            color={generated.error && !generated.generating ? "error" : "text.secondary"}
+            sx={{ fontSize: 12, flex: "1 1 160px", minWidth: 0 }}
+          >
+            {generated.generating
+              ? "Gemini is writing new insights. This takes a minute or two."
+              : (generated.error ??
+                (generated.generatedAt
+                  ? `Written by Gemini on ${new Date(generated.generatedAt).toLocaleDateString(
+                      "en-GB",
+                      { day: "numeric", month: "short", timeZone: "Europe/London" },
+                    )}`
+                  : "Gemini can write these from your full history."))}
+          </Typography>
+          <Button
+            size="small"
+            disabled={generated.generating}
+            onClick={generated.regenerate}
+            startIcon={
+              generated.generating ? (
+                <CircularProgress size={13} color="inherit" />
+              ) : (
+                <Icon name="refresh" size={14} width={2} />
+              )
+            }
+          >
+            {generated.insights ? "Regenerate" : "Write with Gemini"}
           </Button>
         </Box>
       )}

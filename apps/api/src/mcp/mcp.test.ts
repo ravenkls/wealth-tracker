@@ -166,6 +166,7 @@ it("exposes exactly the tagged procedures, queries to every token and mutations 
     "analysis_list",
     "categories_status",
     "rules_list",
+    "insights_get",
   ]);
   const writable = await names("write");
   expect(writable.filter((name) => !readable.includes(name))).toEqual([
@@ -186,6 +187,7 @@ it("exposes exactly the tagged procedures, queries to every token and mutations 
     "categories_assign",
     "rules_save",
     "rules_delete",
+    "insights_regenerate",
     "endute_refresh",
     "endute_select",
     "endute_disconnect",

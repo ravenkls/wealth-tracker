@@ -2,6 +2,7 @@ import type { AccessTokenService } from "./auth/access-tokens";
 import type { WealthService } from "./application/wealth-service";
 import type { ConnectionService } from "./application/connection-service";
 import type { SnapshotService } from "./application/snapshot-service";
+import type { InsightsService } from "./application/insights-service";
 import { expect, it, vi } from "vitest";
 import { createRouter } from "./router";
 import { readLocalConfig } from "./local/config";
@@ -249,4 +250,63 @@ it("manages access tokens only for a signed-in session on the app origin", async
     "wealth_secret",
   );
   expect(tokens.create).toHaveBeenCalledWith("token-user", { name: "Claude", scope: "read" });
+});
+
+it("serves generated insights and writes new ones on request or when a snapshot is recorded", async () => {
+  const services = mockServices();
+  const state = {
+    configured: true,
+    status: "generating" as const,
+    insights: null,
+    generatedAt: null,
+    month: null,
+    model: null,
+    usage: null,
+    error: null,
+  };
+  const insights = {
+    get: vi.fn<InsightsService["get"]>(async () => ({ ...state, status: "idle" })),
+    request: vi.fn<InsightsService["request"]>(async () => state),
+  };
+  const router = createRouter({ ...services, insights, isDatabaseReady: async () => true });
+  const user = { userId: "insights-user", profile: { name: "User", email: "user@example.test" } };
+  await expect(
+    router.createCaller({ user: null, trustedOrigin: true }).insights.get(),
+  ).rejects.toThrow("Sign in");
+  await expect(
+    router.createCaller({ user, trustedOrigin: false }).insights.regenerate(),
+  ).rejects.toThrow("origin");
+  const caller = router.createCaller({ user, trustedOrigin: true });
+  expect((await caller.insights.get()).status).toBe("idle");
+  expect((await caller.insights.regenerate()).status).toBe("generating");
+  expect(insights.request).toHaveBeenCalledWith("insights-user", "manual");
+
+  const input = {
+    month: "2026-12",
+    balances: [],
+    notes: "",
+    periodIncome: null,
+    cashPensionContributions: null,
+    expectedVersion: 0,
+    replaceConfirmed: false,
+    operationId: "d287475a-ad26-42f5-bbef-59668b38c78f",
+  };
+  const saved = { month: "2026-12", version: 1 } as Awaited<ReturnType<SnapshotService["record"]>>;
+  services.snapshots.record.mockResolvedValue(saved);
+  expect(await caller.snapshots.record(input as never)).toBe(saved);
+  expect(insights.request).toHaveBeenLastCalledWith("insights-user", "snapshot");
+  // A snapshot is saved even when its insights cannot be queued, and one that fails queues none.
+  insights.request.mockRejectedValueOnce(new Error("no worker"));
+  expect(await caller.snapshots.record(input as never)).toBe(saved);
+  insights.request.mockClear();
+  services.snapshots.record.mockRejectedValueOnce(new Error("provider down"));
+  await expect(caller.snapshots.record(input as never)).rejects.toThrow("could not be completed");
+  expect(insights.request).not.toHaveBeenCalled();
+  // Without the service the app still works; only these procedures refuse.
+  const bare = createRouter({ ...services, isDatabaseReady: async () => true }).createCaller({
+    user,
+    trustedOrigin: true,
+  });
+  await expect(bare.insights.get()).rejects.toThrow("Insights are unavailable");
+  expect(await bare.snapshots.record(input as never)).toBe(saved);
 });

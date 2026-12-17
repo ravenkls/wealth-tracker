@@ -11,7 +11,8 @@ resource "aws_lambda_function" "endute_sync" {
   filename         = "${path.module}/../.build/lambda.zip"
   source_code_hash = filebase64sha256("${path.module}/../.build/lambda.zip")
   memory_size      = 512
-  timeout          = 120
+  # Sync and categorisation stop themselves well inside two minutes; writing insights may take four.
+  timeout = 300
   environment {
     variables = aws_lambda_function.api.environment[0].variables
   }

@@ -1,5 +1,7 @@
 import { CategorisationService } from "../application/categorisation";
 import { GeminiBatchClient, GeminiError } from "../integrations/gemini";
+import { GeminiChatClient } from "../integrations/gemini-chat";
+import { InsightsService } from "../application/insights-service";
 import { runEnduteSchedule, type EnduteSyncEvent } from "../application/endute-scheduler";
 import { EnduteTransactionsService } from "../application/endute-transactions";
 import { EnduteService } from "../application/endute-service";
@@ -54,10 +56,11 @@ const provider = new Trading212Client();
 const monzo = new MonzoService(wealthStore, new MonzoClient(), cipher, config.appOrigin);
 const enduteClient = new EnduteClient();
 const analysis = new EnduteTransactionsService(wealthStore, enduteClient, cipher);
-const gemini = new GeminiBatchClient(async () => {
+const readGeminiKey = async () => {
   if (!process.env.GEMINI_API_KEY) throw new GeminiError("Set GEMINI_API_KEY on the local server.");
   return process.env.GEMINI_API_KEY;
-}, process.env.GEMINI_MODEL);
+};
+const gemini = new GeminiBatchClient(readGeminiKey, process.env.GEMINI_MODEL);
 const categorisation = new CategorisationService(
   wealthStore,
   gemini,
@@ -65,6 +68,18 @@ const categorisation = new CategorisationService(
   process.env.GEMINI_MODEL,
 );
 const endute = new EnduteService(wealthStore, enduteClient, cipher);
+const wealth = new WealthService(wealthStore);
+const insights: InsightsService = new InsightsService(
+  wealthStore.insights,
+  wealth,
+  categorisation,
+  new GeminiChatClient(readGeminiKey, process.env.GEMINI_INSIGHTS_MODEL || "gemini-3.8-flash"),
+  !!process.env.GEMINI_API_KEY,
+  // There is no separate worker locally: the generation runs on in this process.
+  async (owner) => {
+    void insights.run(owner).catch(() => console.error("Insights generation could not finish."));
+  },
+);
 const handleAuth = createAuthHandler(auth, config.appOrigin, monzo);
 const tokens = new AccessTokenService(new DynamoAccessTokenStore(documents, config.tableName));
 const appRouter = createRouter({
@@ -73,7 +88,8 @@ const appRouter = createRouter({
   endute,
   analysis,
   categorisation,
-  wealth: new WealthService(wealthStore),
+  insights,
+  wealth,
   connections: new ConnectionService(wealthStore, provider, cipher),
   snapshots: new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute),
   isDatabaseReady: () => isTableReady(database, config.tableName),

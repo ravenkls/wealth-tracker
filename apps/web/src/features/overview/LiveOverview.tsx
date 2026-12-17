@@ -30,6 +30,7 @@ import { AssetSplit } from "./AssetSplit";
 import { holdings, upcomingPayments } from "./dashboardModel";
 import { rankInsights, spendingInsights, wealthInsights } from "./insights";
 import { UpdatePrompt } from "./UpdatePrompt";
+import { useGeneratedInsights } from "./useGeneratedInsights";
 import { useSpending } from "./useSpending";
 import type { Spending } from "./useSpending";
 import { InsightFeed } from "./widgets/InsightFeed";
@@ -150,7 +151,9 @@ export function LiveOverview({
   const currentTotal = latest ? selectedNetWorth(latest, assets) : pence(0);
   const previousTotal = previous ? selectedNetWorth(previous, assets) : pence(0);
   const changed = pence(currentTotal - previousTotal);
-  const insights = useMemo(
+  const generated = useGeneratedInsights();
+  // The fixed checks stand in until Gemini has written something.
+  const checked = useMemo(
     () =>
       rankInsights([
         ...wealthInsights({
@@ -364,7 +367,11 @@ export function LiveOverview({
               </Box>
               <AssetSplit latest={latest} previous={previous} assets={assets} />
             </Paper>
-            <InsightFeed insights={insights} loading={spending.loading} />
+            <InsightFeed
+              insights={generated.insights ?? checked}
+              loading={!generated.insights && spending.loading}
+              generated={generated}
+            />
           </Box>
           <SpendingSection spending={spending} />
           <SectionHeading

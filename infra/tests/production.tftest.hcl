@@ -27,7 +27,11 @@ run "production_security" {
     error_message = "Gemini must use the configured Flash-Lite model and a server-managed secret."
   }
   assert {
-    condition     = aws_lambda_function.endute_sync.handler == "index.syncHandler" && aws_lambda_function.endute_sync.timeout == 120
-    error_message = "Transaction sync must use its private worker handler with a bounded timeout."
+    condition     = aws_lambda_function.endute_sync.handler == "index.syncHandler" && aws_lambda_function.endute_sync.timeout == 300
+    error_message = "The private worker must use its own handler with a bounded timeout."
+  }
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables.WORKER_FUNCTION_NAME == aws_lambda_function.endute_sync.function_name && aws_lambda_function.api.environment[0].variables.GEMINI_INSIGHTS_MODEL == "gemini-3.8-flash"
+    error_message = "The API must hand insights to the private worker and name the model that writes them."
   }
 }

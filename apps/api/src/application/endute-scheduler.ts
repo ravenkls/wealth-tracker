@@ -10,6 +10,7 @@ const eventSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("sync"), owner: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("categorise"), owner: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal("insights"), owner: z.string().min(1).max(200) }),
 ]);
 export type EnduteSyncEvent = z.infer<typeof eventSchema>;
 export async function runEnduteSchedule(
@@ -19,8 +20,13 @@ export async function runEnduteSchedule(
   enqueue: (event: EnduteSyncEvent) => Promise<void>,
   categorise?: (owner: string) => Promise<void>,
   categoryJobs?: (after?: string) => Promise<{ owners: string[]; next?: string | undefined }>,
+  insights?: (owner: string) => Promise<void>,
 ) {
   const input = eventSchema.parse(event);
+  if (input.kind === "insights") {
+    await insights?.(input.owner);
+    return;
+  }
   if (input.kind === "categorise") {
     await categorise?.(input.owner);
     return;

@@ -531,6 +531,27 @@ it("persists overview asset selection per user with the latest write winning", a
   expect((await reloaded.bootstrap("other-overview-user")).overview).toBeNull();
 });
 
+it("persists chosen investment types per user and rejects stale writes", async () => {
+  const { WealthService } = await import("../application/wealth-service");
+  const service = new WealthService(store);
+  expect((await service.bootstrap("types-user")).investmentTypes).toEqual({
+    types: {},
+    version: 0,
+  });
+  await service.saveInvestmentTypes("types-user", { VWRP: "shares", "account:a": "crypto" }, 0);
+  const reloaded = new WealthService(new WealthStore(client, table));
+  expect((await reloaded.bootstrap("types-user")).investmentTypes).toEqual({
+    types: { VWRP: "shares", "account:a": "crypto" },
+    version: 1,
+  });
+  await expect(service.saveInvestmentTypes("types-user", {}, 0)).rejects.toThrow("changed");
+  expect(await service.saveInvestmentTypes("types-user", { VWRP: "bonds" }, 1)).toEqual({
+    types: { VWRP: "bonds" },
+    version: 2,
+  });
+  expect((await reloaded.bootstrap("other-types-user")).investmentTypes.version).toBe(0);
+});
+
 it("records all manual asset types, preserves old classifications and recomputes investment corrections", async () => {
   const { WealthService } = await import("../application/wealth-service");
   const { SnapshotService } = await import("../application/snapshot-service");

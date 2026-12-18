@@ -42,6 +42,7 @@ function mockServices() {
       appearance: vi.fn<WealthService["appearance"]>(),
       saveAppearance: vi.fn<WealthService["saveAppearance"]>(),
       saveOverview: vi.fn<WealthService["saveOverview"]>(),
+      saveInvestmentTypes: vi.fn<WealthService["saveInvestmentTypes"]>(),
       bootstrap: vi.fn<WealthService["bootstrap"]>(),
       savePreferences: vi.fn<WealthService["savePreferences"]>(),
       saveAccount: vi.fn<WealthService["saveAccount"]>(),
@@ -116,6 +117,27 @@ it("protects appearance preferences and validates theme choices", async () => {
   expect(services.wealth.saveAppearance).toHaveBeenCalledWith("theme-user", "light", 0);
 });
 
+it("saves chosen investment types and refuses ones it does not know", async () => {
+  const services = mockServices();
+  const user = { userId: "types-user", profile: { name: "User", email: "user@example.test" } };
+  const caller = createRouter({ ...services, isDatabaseReady: async () => true }).createCaller({
+    user,
+    trustedOrigin: true,
+  });
+  await expect(
+    caller.investments.saveTypes({ types: { VWRP: "equity" as "shares" }, expectedVersion: 0 }),
+  ).rejects.toThrow("Invalid option");
+  expect(services.wealth.saveInvestmentTypes).not.toHaveBeenCalled();
+  services.wealth.saveInvestmentTypes.mockResolvedValue({ types: { VWRP: "bonds" }, version: 1 });
+  expect(
+    await caller.investments.saveTypes({ types: { VWRP: "bonds" }, expectedVersion: 0 }),
+  ).toEqual({ types: { VWRP: "bonds" }, version: 1 });
+  expect(services.wealth.saveInvestmentTypes).toHaveBeenCalledWith(
+    "types-user",
+    { VWRP: "bonds" },
+    0,
+  );
+});
 it("protects overview settings and validates net-worth asset choices", async () => {
   const services = mockServices();
   const router = createRouter({ ...services, isDatabaseReady: async () => true });

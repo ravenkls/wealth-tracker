@@ -11,6 +11,13 @@ export {
   hasManualBalance,
 } from "./account-types";
 export type { ManualAccountKind } from "./account-types";
+export {
+  investmentTypes,
+  investmentTypeLabels,
+  accountTypeKey,
+  guessInvestmentType,
+} from "./investment-types";
+export type { InvestmentType, InvestmentTypeChoices } from "./investment-types";
 export type { NetWorthBalances } from "./net-worth";
 export { monthlyChart, monthDistance } from "./history";
 export type { HistoryRange, MonthlyValue } from "./history";

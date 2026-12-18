@@ -4,6 +4,7 @@ import {
   pence,
   payFrequencies,
   manualAccountKinds,
+  investmentTypes,
   validateForecastAssumptions,
   defaultForecastAssumptions,
 } from "@wealth/domain";
@@ -27,6 +28,15 @@ export const accountInput = z.object({
   kind: z.enum(manualAccountKinds),
   archived: z.boolean(),
   workingBalance: amount.nullable().optional(),
+  expectedVersion,
+});
+export const investmentTypesInput = z.object({
+  types: z
+    .record(z.string().min(1).max(120), z.enum(investmentTypes))
+    .refine((types) => Object.keys(types).length <= 500, "Choose at most 500 types.")
+    .describe(
+      'The whole set of chosen types, replacing the last one. Each key is a holding: a broker ticker as it appears in a connection\'s positions, or "account:" followed by the id of a manual investment account. A holding left out goes back to the type guessed from its name.',
+    ),
   expectedVersion,
 });
 const line = z.object({

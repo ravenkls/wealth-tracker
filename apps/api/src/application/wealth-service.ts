@@ -9,6 +9,7 @@ import {
 } from "@wealth/domain";
 import type {
   OverviewSettings,
+  InvestmentType,
   ManualAccountKind,
   TablePreferences,
   Pence,
@@ -105,6 +106,19 @@ export class WealthService {
   async saveOverview(userId: string, settings: OverviewSettings) {
     await this.store.overview.upsert(userId, "current", settings);
     return settings;
+  }
+  async saveInvestmentTypes(
+    userId: string,
+    types: Record<string, InvestmentType>,
+    expectedVersion: number,
+  ) {
+    const record = await this.store.investmentTypes.save(
+      userId,
+      "current",
+      { types },
+      expectedVersion,
+    );
+    return { types: record.data.types, version: record.version };
   }
   async saveBudget(userId: string, plan: BudgetPlan, expectedVersion: number) {
     const [accounts, connections, previous] = await Promise.all([
@@ -206,7 +220,7 @@ export class WealthService {
       .sort((a, b) => b.version - a.version);
   }
   async bootstrap(userId: string) {
-    const [accounts, connections, snapshots, budget, preferences, banks, overview] =
+    const [accounts, connections, snapshots, budget, preferences, banks, overview, types] =
       await Promise.all([
         this.store.accounts.list(userId),
         this.store.connections.list(userId),
@@ -215,6 +229,7 @@ export class WealthService {
         this.store.preferences.list(userId),
         this.store.banks.list(userId),
         this.store.overview.get(userId, "current"),
+        this.store.investmentTypes.get(userId, "current"),
       ]);
     const history = snapshots
       .map((record) => record.data)
@@ -258,6 +273,7 @@ export class WealthService {
       budgetTargets,
       preferences: preferences.map(({ id, version, data }) => ({ id, version, preferences: data })),
       overview: overview?.data ?? null,
+      investmentTypes: { types: types?.data.types ?? {}, version: types?.version ?? 0 },
       bankConnections: banks
         .filter((record) => !record.data.disconnected)
         .map((record) => publicBankConnection(record.data)),

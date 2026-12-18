@@ -15,6 +15,7 @@ import type {
   Snapshot,
   BankConnection,
   OverviewSettings,
+  InvestmentTypeChoices,
 } from "@wealth/domain";
 
 export interface Stored<T> {
@@ -110,6 +111,7 @@ export class WealthStore {
   readonly appearance: Records<{ mode: "dark" | "light" }>;
   readonly preferences: Records<TablePreferences>;
   readonly overview: Records<OverviewSettings>;
+  readonly investmentTypes: Records<InvestmentTypeChoices>;
   readonly accounts: Records<ManualAccount>;
   readonly budgets: Records<BudgetPlan>;
   readonly connections: Records<Connection>;
@@ -125,6 +127,7 @@ export class WealthStore {
     this.appearance = new Records("appearance", client, table);
     this.preferences = new Records("preferences", client, table);
     this.overview = new Records("overviewSettings", client, table);
+    this.investmentTypes = new Records("investmentTypes", client, table);
     this.accounts = new Records("account", client, table);
     this.budgets = new Records("budget", client, table);
     this.connections = new Records("connection", client, table);

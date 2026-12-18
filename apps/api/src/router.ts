@@ -23,6 +23,7 @@ import {
   expectedVersion,
   inlineCorrectionInput,
   accountInput,
+  investmentTypesInput,
   renameAccountInput,
   budgetInput,
   connectionInput,
@@ -105,6 +106,7 @@ export interface ApiDependencies {
     | "appearance"
     | "saveAppearance"
     | "saveOverview"
+    | "saveInvestmentTypes"
   >;
   readonly connections: Pick<
     ConnectionService,
@@ -212,7 +214,7 @@ export function createRouter(d: ApiDependencies) {
     overview: router({
       get: protectedProcedure
         .meta({
-          mcp: "Current position: manual accounts with working balances, investment and bank connections, the latest recorded monthly snapshot, the months that have snapshots, the budget summary, savings projections and the app-wide asset setting (whether pensions count towards totals). Start here: the ids and versions other tools need come from this.",
+          mcp: "Current position: manual accounts with working balances, investment and bank connections, the latest recorded monthly snapshot, the months that have snapshots, the budget summary, savings projections, the app-wide asset setting (whether pensions count towards totals) and the investment types the user chose. Start here: the ids and versions other tools need come from this.",
         })
         .query(({ ctx }) =>
           run(async () => {
@@ -227,6 +229,7 @@ export function createRouter(d: ApiDependencies) {
               budgetSummary: data.budgetSummary,
               projections: data.projections,
               overview: data.overview,
+              investmentTypes: data.investmentTypes,
             };
           }),
         ),
@@ -282,6 +285,18 @@ export function createRouter(d: ApiDependencies) {
         })
         .input(renameAccountInput)
         .mutation(({ ctx, input }) => run(() => d.wealth.renameAccount(ctx.user.userId, input))),
+    }),
+    investments: router({
+      saveTypes: protectedProcedure
+        .meta({
+          mcp: "Set what kind of investment each holding is (shares, bonds, crypto, commodities, cash or other), which the app uses to split investments by type. Holdings without a choice get a type guessed from their name. Sends the whole set; read investmentTypes from overview_get first, change it, and pass its version as expectedVersion.",
+        })
+        .input(investmentTypesInput)
+        .mutation(({ ctx, input }) =>
+          run(() =>
+            d.wealth.saveInvestmentTypes(ctx.user.userId, input.types, input.expectedVersion),
+          ),
+        ),
     }),
     budget: router({
       get: protectedProcedure

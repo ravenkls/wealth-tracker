@@ -162,7 +162,7 @@ it("hands SQL errors back to the model and rejects overlong or malformed insight
   });
   expect(messages[4]).toMatchObject({ results: [{ response: { accepted: false } }] });
   expect(messages[6]).toMatchObject({
-    results: [{ response: { problems: [{ problems: ["The title is over 90 characters."] }] } }],
+    results: [{ response: { problems: [{ problems: ["The title is over 70 characters."] }] } }],
   });
 });
 
@@ -176,9 +176,9 @@ it("stops at the deadline instead of running on", async () => {
   await expect(run(model, { deadline: 200000, now: () => clock })).rejects.toThrow(
     "did not finish writing insights in time",
   );
-  expect(model.turn).toHaveBeenCalledTimes(4);
+  expect(model.turn).toHaveBeenCalledTimes(3);
   // The model was told it was running out before it did.
-  expect(model.turn.mock.calls[3]![0].messages.at(-1)).toMatchObject({
+  expect(model.turn.mock.calls[2]![0].messages.at(-1)).toMatchObject({
     results: [{ response: { note: expect.stringContaining("nearly out of time") } }],
   });
 });

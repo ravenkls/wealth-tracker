@@ -146,14 +146,14 @@ it("turns a user's records into tables and plan facts", () => {
     today: "2026-12-17",
   });
   const rows = (name: string) => tables.find((table) => table.name === name)!.rows;
-  // Oldest first, in pounds sterling only, up to today, and never with the bank's account name.
+  // Oldest first, in pounds sterling only, up to today, each with the account it is on.
+  const account = "Current Account - A Person";
   expect(rows("transactions")).toEqual([
-    ["2026-11-01", "2026-11", 300000, "Employer", "EMPLOYER", "Uncategorised", "spending"],
-    ["2026-11-05", "2026-11", -40000, "Vanguard", "VANGUARD", "Investing", "saving"],
-    ["2026-11-20", "2026-11", -1200, "Tesco", "TESCO", "Groceries", "spending"],
-    ["2026-12-03", "2026-12", -4500, "Tesco", "TESCO", "Groceries", "spending"],
+    ["2026-11-01", "2026-11", 300000, "Employer", "EMPLOYER", account, "Uncategorised", "spending"],
+    ["2026-11-05", "2026-11", -40000, "Vanguard", "VANGUARD", account, "Investing", "saving"],
+    ["2026-11-20", "2026-11", -1200, "Tesco", "TESCO", account, "Groceries", "spending"],
+    ["2026-12-03", "2026-12", -4500, "Tesco", "TESCO", account, "Groceries", "spending"],
   ]);
-  expect(JSON.stringify(tables)).not.toContain("A Person");
   expect(rows("categories")).toEqual([
     ["Groceries", "spending", "Food"],
     ["Investing", "saving", null],
@@ -369,7 +369,7 @@ it("queues a generation, runs it over every page of transactions and keeps the r
 });
 
 it("tells the next generation what was said before and keeps the old insights while it runs", async () => {
-  const { service, model } = setup({
+  const { service, model, records } = setup({
     turns: tesco,
     initial: {
       result: {
@@ -395,6 +395,18 @@ it("tells the next generation what was said before and keeps the old insights wh
   });
   expect((await service.get("user")).insights).toMatchObject([
     { title: "Tesco took £57 since November" },
+  ]);
+  // Written again in the same month, the new set replaces December's: only November's is off
+  // limits, and December's is not remembered twice.
+  model.turn.mockClear();
+  await service.request("user", "manual");
+  await service.run("user");
+  const again = model.turn.mock.calls[0]![0].messages[0] as { text: string };
+  expect(again.text).toContain("- Old news: From November.");
+  expect(again.text).not.toContain("Tesco took £57");
+  expect(records.data()!.earlier).toEqual([
+    { title: "Tesco took £57 since November", detail: "Across two visits." },
+    { title: "Old news", detail: "From November." },
   ]);
 });
 
@@ -474,7 +486,7 @@ it("gives up and says where before the worker's own time limit cuts it off", asy
     await service.request("user", "manual");
     wealth.bootstrap.mockReturnValueOnce(new Promise(() => undefined));
     const running = service.run("user");
-    await vi.advanceTimersByTimeAsync(270000);
+    await vi.advanceTimersByTimeAsync(560000);
     await running;
     expect(model.turn).not.toHaveBeenCalled();
     expect(await service.get("user")).toMatchObject({
@@ -540,7 +552,7 @@ it("works from balances alone when no bank is connected", async () => {
 it("treats a generation that never reported back as failed and lets a new one start", async () => {
   const { service, start, advance } = setup({ turns: tesco });
   await service.request("user", "manual");
-  advance(7 * 60000);
+  advance(12 * 60000);
   expect(await service.get("user")).toMatchObject({
     status: "idle",
     error: "The last generation did not finish. Try again.",

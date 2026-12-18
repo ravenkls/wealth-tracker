@@ -133,7 +133,8 @@ export class GeminiChatClient implements AgentModel {
       ),
       tools: [{ functionDeclarations: request.tools }],
       toolConfig: { functionCallingConfig: { mode: "ANY" } },
-      generationConfig: { maxOutputTokens: 16384 },
+      // Finding what is worth saying is the hard part; let the model think it through.
+      generationConfig: { maxOutputTokens: 16384, thinkingConfig: { thinkingLevel: "HIGH" } },
     };
     const deadline = Date.now() + request.timeout;
     let data: z.infer<typeof response>;

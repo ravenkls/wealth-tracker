@@ -42,7 +42,7 @@ export function buildInsightsData(input: InsightsDataInput) {
     {
       name: "transactions",
       description:
-        "Imported bank transactions, oldest first. Transactions the user excluded are already left out. Spending in a period is -SUM(amount_pence) WHERE counts_as = 'spending' AND amount_pence < 0; money in (pay, refunds) is the positive rows with counts_as = 'spending'.",
+        "Imported bank transactions from every connected account, oldest first. Transactions the user excluded are already left out. Spending in a period is -SUM(amount_pence) WHERE counts_as = 'spending' AND amount_pence < 0; money in (pay, refunds) is the positive rows with counts_as = 'spending'.",
       columns: [
         { name: "date", type: "TEXT", description: "Booking date, YYYY-MM-DD." },
         { name: "month", type: "TEXT", description: "YYYY-MM of the booking date." },
@@ -51,12 +51,24 @@ export function buildInsightsData(input: InsightsDataInput) {
           type: "INTEGER",
           description: `Negative is money out, positive is money in. ${pounds}`,
         },
-        { name: "merchant", type: "TEXT", description: "Who it was paid to or received from." },
-        { name: "description", type: "TEXT", description: "The bank's description." },
+        {
+          name: "merchant",
+          type: "TEXT",
+          description:
+            "Who it was paid to or received from, as the bank feed guessed it. Sometimes wrong, or 'Unknown merchant'.",
+        },
+        { name: "description", type: "TEXT", description: "The bank's own description." },
+        {
+          name: "account",
+          type: "TEXT",
+          description:
+            "Which of the user's accounts it is on: a current account, a credit card, a business account.",
+        },
         {
           name: "category",
           type: "TEXT",
-          description: "The user's own category, or 'Uncategorised'.",
+          description:
+            "The category an automatic categoriser or the user gave it, or 'Uncategorised'. Sometimes wrong.",
         },
         {
           name: "counts_as",
@@ -71,6 +83,7 @@ export function buildInsightsData(input: InsightsDataInput) {
         Math.round(entry.amount),
         entry.merchant,
         entry.description.slice(0, 120),
+        entry.account.slice(0, 80),
         entry.category ?? "Uncategorised",
         entry.countsAs,
       ]),

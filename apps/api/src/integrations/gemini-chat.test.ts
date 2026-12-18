@@ -33,6 +33,7 @@ it("sends the conversation as tool-calling turns and reads the calls back", asyn
     contents: [{ role: "user", parts: [{ text: "Begin." }] }],
     tools: [{ functionDeclarations: tools }],
     toolConfig: { functionCallingConfig: { mode: "ANY" } },
+    generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } },
   });
   // The model's turn goes back untouched, signature included, followed by the tool's answer.
   await client.turn({

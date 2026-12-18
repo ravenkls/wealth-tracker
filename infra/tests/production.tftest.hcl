@@ -27,7 +27,7 @@ run "production_security" {
     error_message = "Gemini must use the configured Flash-Lite model and a server-managed secret."
   }
   assert {
-    condition     = aws_lambda_function.endute_sync.handler == "index.syncHandler" && aws_lambda_function.endute_sync.timeout == 300
+    condition     = aws_lambda_function.endute_sync.handler == "index.syncHandler" && aws_lambda_function.endute_sync.timeout == 600
     error_message = "The private worker must use its own handler with a bounded timeout."
   }
   assert {

@@ -35,11 +35,11 @@ export interface StoredInsights {
   error: string | null;
 }
 const empty: StoredInsights = { result: null, earlier: [], run: null, error: null };
-// The worker is given five minutes; after six, a generation that has not reported back is lost.
-const STALLED = 360000;
-const RUN_BUDGET = 240000;
-// Past this the worker gives up and says so, rather than be cut off by its five-minute limit.
-const HARD_LIMIT = 270000;
+// The worker is given ten minutes; after eleven, a generation that has not reported back is lost.
+const STALLED = 660000;
+const RUN_BUDGET = 480000;
+// Past this the worker gives up and says so, rather than be cut off by its ten-minute limit.
+const HARD_LIMIT = 560000;
 // A claimed generation delivered again this long after it began was not a duplicate: the platform
 // only redelivers once the first attempt has failed.
 const REDELIVERED = 45000;
@@ -158,16 +158,16 @@ export class InsightsService {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let data: StoredInsights;
+    const month = currentMonth(started);
+    // A set written again in the same month replaces the one before it. Only what earlier months
+    // said is off limits, or each regeneration would be pushed on to lesser findings.
+    const replaced = record.data.result?.month === month ? record.data.result.insights : [];
+    const earlier = record.data.earlier.filter(
+      (said) =>
+        !replaced.some((insight) => insight.title === said.title && insight.detail === said.detail),
+    );
     try {
-      const month = currentMonth(started);
-      const generation = this.generate(
-        owner,
-        started,
-        record.data.earlier,
-        month,
-        progress,
-        abort.signal,
-      );
+      const generation = this.generate(owner, started, earlier, month, progress, abort.signal);
       // If the limit wins, whatever the generation does afterwards is nobody's concern.
       generation.catch(() => undefined);
       const outcome = await Promise.race([
@@ -190,7 +190,7 @@ export class InsightsService {
         },
         earlier: [
           ...outcome.insights.map(({ title, detail }) => ({ title, detail })),
-          ...record.data.earlier,
+          ...earlier,
         ].slice(0, EARLIER),
         run: null,
         error: null,

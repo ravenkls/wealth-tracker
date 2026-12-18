@@ -173,6 +173,8 @@ export interface AgentInput {
   // Epoch milliseconds by which the insights must be in.
   deadline: number;
   now?: () => number;
+  // Told what is about to happen, so a generation that stops can say where.
+  progress?: (stage: string) => void;
 }
 // Lets the model explore the database with SQL until it publishes insights whose figures all
 // trace back to something it was shown.
@@ -188,6 +190,7 @@ export async function writeInsights(input: AgentInput) {
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const left = input.deadline - now();
     if (left < 15000) break;
+    input.progress?.(`waiting for Gemini (step ${turn + 1})`);
     const reply = await input.model.turn({
       system,
       messages: [...messages],
@@ -206,6 +209,8 @@ export async function writeInsights(input: AgentInput) {
     const closing =
       turn >= MAX_TURNS - 2 || input.deadline - now() < 45000 || queries >= MAX_QUERIES;
     const results: { call: ToolCall; response: Record<string, unknown> }[] = [];
+    if (reply.calls.some((call) => call.name === "run_sql"))
+      input.progress?.(`running Gemini's queries (step ${turn + 1})`);
     for (const call of reply.calls) {
       if (call.name === "run_sql") {
         if (queries >= MAX_QUERIES || typeof call.args.sql !== "string") {

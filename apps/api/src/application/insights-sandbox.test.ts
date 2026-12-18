@@ -107,6 +107,17 @@ it("stops a runaway query and rebuilds the original tables", async () => {
   });
 });
 
+it("stops a query that takes more memory than it is allowed", async () => {
+  sandbox = new SqlSandbox(tables, { maxMemory: 150 * 1024 * 1024 });
+  await sandbox.ready();
+  // A single value hundreds of megabytes long, built outside the JavaScript heap.
+  const hungry = await sandbox.query(
+    "with recursive n(i) as (select 1 union all select i + 1 from n where i < 4000) select length(group_concat(hex(zeroblob(50000)))) from n",
+  );
+  expect(hungry).toEqual({ error: expect.stringContaining("too much memory") });
+  expect(await sandbox.query("select count(*) from transactions")).toMatchObject({ rows: [[4]] });
+});
+
 it("describes the schema for the model", () => {
   expect(describeTables(tables)).toBe(
     [

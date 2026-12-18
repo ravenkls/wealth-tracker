@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 export type SandboxValue = string | number | null;
 export interface SandboxTable {
@@ -71,8 +72,30 @@ export interface SandboxLimits {
   maxRows: number;
   maxText: number;
   timeout: number;
+  // Bytes of memory the query process may hold before it is stopped.
+  maxMemory: number;
+  startTimeout: number;
 }
-const defaults: SandboxLimits = { maxRows: 200, maxText: 200, timeout: 5000 };
+const defaults: SandboxLimits = {
+  maxRows: 200,
+  maxText: 200,
+  timeout: 5000,
+  maxMemory: 300 * 1024 * 1024,
+  startTimeout: 20000,
+};
+const TOO_MUCH_MEMORY =
+  "The query used too much memory and was stopped. Anything it created was discarded; the original tables are intact. Write a cheaper query.";
+
+// SQLite allocates outside the JavaScript heap, so Node's own limit does not hold it back. Linux
+// reports what the process really holds; elsewhere there is nothing to read and no check.
+function residentBytes(pid: number | undefined) {
+  try {
+    const kilobytes = /^VmRSS:\s+(\d+) kB/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"));
+    return kilobytes ? Number(kilobytes[1]) * 1024 : null;
+  } catch {
+    return null;
+  }
+}
 
 // A throwaway in-memory SQLite database holding one user's data, queried with arbitrary SQL.
 export class SqlSandbox {
@@ -97,9 +120,22 @@ export class SqlSandbox {
         serialization: "advanced",
       });
       child.unref();
-      child.once("message", () => resolve(child));
-      child.once("error", reject);
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("The query sandbox did not start in time."));
+      }, this.limits.startTimeout);
+      child.once("message", () => {
+        clearTimeout(timer);
+        resolve(child);
+      });
+      // Stays attached: a write to a process that was just stopped reports its failure here, and
+      // an error nobody listens for would bring the whole server down.
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
       child.once("exit", () => {
+        clearTimeout(timer);
         if (this.child === child) this.child = null;
         reject(new Error("The query sandbox could not start."));
       });
@@ -108,6 +144,14 @@ export class SqlSandbox {
         limits: { maxRows: this.limits.maxRows, maxText: this.limits.maxText },
       });
     });
+  }
+  // Loads the tables now rather than with the first query.
+  ready(): Promise<void> {
+    const result = this.queue.then(async () => {
+      this.child ??= await this.start();
+    });
+    this.queue = result.catch(() => undefined);
+    return result;
   }
   // One statement at a time; a statement that overruns is stopped and the database rebuilt.
   query(sql: string): Promise<QueryResult> {
@@ -138,13 +182,14 @@ export class SqlSandbox {
         const { id: _id, ...rest } = message;
         resolve(rest as QueryResult);
       };
-      // Running out of memory ends the process too.
-      const onExit = () =>
-        stop(
-          "The query used too much memory and was stopped. Anything it created was discarded; the original tables are intact. Write a cheaper query.",
-        );
+      const watch = setInterval(() => {
+        if ((residentBytes(child.pid) ?? 0) > this.limits.maxMemory) stop(TOO_MUCH_MEMORY);
+      }, 50);
+      // Running out of JavaScript memory ends the process too.
+      const onExit = () => stop(TOO_MUCH_MEMORY);
       const cleanup = () => {
         clearTimeout(timer);
+        clearInterval(watch);
         child.off("message", onMessage);
         child.off("exit", onExit);
       };
@@ -155,6 +200,10 @@ export class SqlSandbox {
   }
   async close() {
     await this.queue;
+    this.kill();
+  }
+  // Stops whatever is running without waiting for it.
+  kill() {
     this.child?.kill("SIGKILL");
     this.child = null;
   }

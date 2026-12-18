@@ -318,6 +318,7 @@ it("has nothing to show before the first generation", async () => {
     month: null,
     model: null,
     usage: null,
+    progress: null,
     error: null,
   });
 });
@@ -356,6 +357,7 @@ it("queues a generation, runs it over every page of transactions and keeps the r
     month: "2026-12",
     model: "test-model",
     usage: { input: 2000, output: 200, queries: 1 },
+    progress: null,
     error: null,
   });
   expect(records.data()!.earlier).toEqual([
@@ -411,7 +413,96 @@ it("keeps the previous insights and explains when a generation fails", async () 
   await service.request("user", "manual");
   model.turn.mockRejectedValueOnce(new Error("socket hang up at 10.0.0.1"));
   await service.run("user");
-  expect((await service.get("user")).error).toBe("Insights could not be generated. Try again.");
+  expect((await service.get("user")).error).toBe(
+    "Insights could not be generated: something failed while waiting for Gemini (step 1). Try again.",
+  );
+});
+
+it("shows how far a generation has got", async () => {
+  const { service, model } = setup({ turns: tesco });
+  await service.request("user", "manual");
+  expect((await service.get("user")).progress).toBeNull();
+  const seen: (string | null)[] = [];
+  const answer = model.turn.getMockImplementation()!;
+  model.turn.mockImplementation(async (request) => {
+    // Progress is saved behind the work, so give it a moment to land.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    seen.push((await service.get("user")).progress);
+    return answer(request);
+  });
+  await service.run("user");
+  expect(seen).toEqual(["waiting for Gemini (step 1)", "waiting for Gemini (step 2)"]);
+  expect(await service.get("user")).toMatchObject({ status: "idle", progress: null });
+});
+
+it("says where a worker died when its job is delivered again", async () => {
+  const { service, records, model, advance } = setup({ turns: tesco });
+  await service.request("user", "manual");
+  // The first worker claims the job and is killed while Gemini's queries run.
+  const claimed = (await records.get("user", "current"))!;
+  await records.save(
+    "user",
+    "current",
+    {
+      ...claimed.data,
+      run: {
+        ...claimed.data.run!,
+        startedAt: "2026-12-17T10:00:00.000Z",
+        stage: "running Gemini's queries (step 4)",
+      },
+    },
+    claimed.version,
+  );
+  // A duplicate delivery moments later leaves the first worker to it.
+  advance(5000);
+  await service.run("user");
+  expect((await service.get("user")).status).toBe("generating");
+  // The platform's retry a minute on means the first worker is gone.
+  advance(60000);
+  await service.run("user");
+  expect(model.turn).not.toHaveBeenCalled();
+  expect(await service.get("user")).toMatchObject({
+    status: "idle",
+    error: "Insights stopped unexpectedly while running Gemini's queries (step 4). Try again.",
+  });
+});
+
+it("gives up and says where before the worker's own time limit cuts it off", async () => {
+  vi.useFakeTimers();
+  try {
+    const { service, wealth, model } = setup({ turns: tesco });
+    await service.request("user", "manual");
+    wealth.bootstrap.mockReturnValueOnce(new Promise(() => undefined));
+    const running = service.run("user");
+    await vi.advanceTimersByTimeAsync(270000);
+    await running;
+    expect(model.turn).not.toHaveBeenCalled();
+    expect(await service.get("user")).toMatchObject({
+      status: "idle",
+      error: "Insights ran out of time while reading your data. Try again.",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("still stores the result when a progress save landed without reporting back", async () => {
+  const { service, records } = setup({ turns: tesco });
+  await service.request("user", "manual");
+  const save = records.save.getMockImplementation()!;
+  let calls = 0;
+  // The first progress note after the claim is written, then reported as failed.
+  records.save.mockImplementation(async (...args) => {
+    const saved = await save(...args);
+    if (++calls === 2) throw new Error("connection reset");
+    return saved;
+  });
+  await service.run("user");
+  expect(await service.get("user")).toMatchObject({
+    status: "idle",
+    error: null,
+    insights: [{ title: "Tesco took £57 since November" }],
+  });
 });
 
 it("works from balances alone when no bank is connected", async () => {

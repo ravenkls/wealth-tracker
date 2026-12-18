@@ -10,7 +10,8 @@ resource "aws_lambda_function" "endute_sync" {
   handler          = "index.syncHandler"
   filename         = "${path.module}/../.build/lambda.zip"
   source_code_hash = filebase64sha256("${path.module}/../.build/lambda.zip")
-  memory_size      = 512
+  # Writing insights runs a second process for SQL beside the worker itself.
+  memory_size = 1024
   # Sync and categorisation stop themselves well inside two minutes; writing insights may take four.
   timeout = 300
   environment {

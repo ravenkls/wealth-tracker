@@ -262,6 +262,7 @@ it("serves generated insights and writes new ones on request or when a snapshot 
     month: null,
     model: null,
     usage: null,
+    progress: null,
     error: null,
   };
   const insights = {

@@ -25,7 +25,7 @@ export function useGeneratedInsights() {
   const query = useQuery({
     queryKey: insightsKey,
     queryFn: () => backgroundApi.insights.get.query(),
-    // A generation takes a minute or two; look in on it until it lands.
+    // A generation takes a few minutes; look in on it until it lands.
     refetchInterval: (current) => (current.state.data?.status === "generating" ? 4000 : false),
   });
   const regenerate = useMutation({
@@ -48,6 +48,8 @@ export function useGeneratedInsights() {
         weight: -index,
       })) ?? null,
     generatedAt: state?.generatedAt ?? null,
+    // What the worker is doing right now, while one is being written.
+    progress: state?.status === "generating" ? state.progress : null,
     error: regenerate.error ? errorMessage(regenerate.error) : (state?.error ?? null),
     regenerate: () => regenerate.mutate(),
   };

@@ -187,7 +187,7 @@ export function InsightFeed({
             sx={{ fontSize: 12, flex: "1 1 160px", minWidth: 0 }}
           >
             {generated.generating
-              ? "Gemini is writing new insights. This takes a minute or two."
+              ? `Writing new insights${generated.progress ? `: ${generated.progress}` : ""}. This takes a few minutes.`
               : (generated.error ??
                 (generated.generatedAt
                   ? `Written by Gemini on ${new Date(generated.generatedAt).toLocaleDateString(

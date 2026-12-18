@@ -24,13 +24,25 @@ export interface StoredInsights {
   } | null;
   // What earlier generations said, newest first, so the next does not repeat them.
   earlier: { title: string; detail: string }[];
-  run: { token: string; reason: InsightsReason; requestedAt: string; startedAt?: string } | null;
+  run: {
+    token: string;
+    reason: InsightsReason;
+    requestedAt: string;
+    startedAt?: string;
+    // What the worker was last doing, so a generation that stops can say where.
+    stage?: string;
+  } | null;
   error: string | null;
 }
 const empty: StoredInsights = { result: null, earlier: [], run: null, error: null };
 // The worker is given five minutes; after six, a generation that has not reported back is lost.
 const STALLED = 360000;
 const RUN_BUDGET = 240000;
+// Past this the worker gives up and says so, rather than be cut off by its five-minute limit.
+const HARD_LIMIT = 270000;
+// A claimed generation delivered again this long after it began was not a duplicate: the platform
+// only redelivers once the first attempt has failed.
+const REDELIVERED = 45000;
 const READ_BUDGET = 45000;
 const MAX_PAGES = 40;
 const EARLIER = 14;
@@ -56,6 +68,7 @@ export class InsightsService {
       month: data.result?.month ?? null,
       model: data.result?.model ?? null,
       usage: data.result?.usage ?? null,
+      progress: data.run && !stalled ? (data.run.stage ?? null) : null,
       error: stalled ? "The last generation did not finish. Try again." : data.error,
     };
   }
@@ -95,9 +108,28 @@ export class InsightsService {
   // Runs the requested generation. Safe to deliver twice: the second finds it claimed.
   async run(owner: string) {
     const record = await this.records.get(owner, "current");
-    if (!record?.data.run || record.data.run.startedAt) return;
+    const pending = record?.data.run;
+    if (!record || !pending) return;
     const started = this.now();
-    const run = { ...record.data.run, startedAt: started.toISOString() };
+    if (pending.startedAt) {
+      if (started.getTime() - Date.parse(pending.startedAt) < REDELIVERED) return;
+      // The worker that claimed it died without a word: out of memory, or an error nothing caught.
+      console.error("Insights generation was redelivered", { stage: pending.stage ?? "starting" });
+      await this.records
+        .save(
+          owner,
+          "current",
+          {
+            ...record.data,
+            run: null,
+            error: `Insights stopped unexpectedly while ${pending.stage ?? "starting"}. Try again.`,
+          },
+          record.version,
+        )
+        .catch(() => undefined);
+      return;
+    }
+    let run = { ...pending, startedAt: started.toISOString(), stage: "reading your data" };
     let version: number;
     try {
       version = (await this.records.save(owner, "current", { ...record.data, run }, record.version))
@@ -106,10 +138,48 @@ export class InsightsService {
       if (error instanceof ConflictError) return;
       throw error;
     }
+    // Progress is written behind the work, one save at a time, and never holds it up.
+    let settled = false;
+    let writing: Promise<void> = Promise.resolve();
+    const progress = (stage: string) => {
+      run = { ...run, stage };
+      const next = run;
+      writing = writing.then(async () => {
+        if (settled || next !== run) return;
+        try {
+          version = (
+            await this.records.save(owner, "current", { ...record.data, run: next }, version)
+          ).version;
+        } catch {
+          // The dashboard shows an older stage; the generation itself is unaffected.
+        }
+      });
+    };
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let data: StoredInsights;
     try {
       const month = currentMonth(started);
-      const outcome = await this.generate(owner, started, record.data.earlier, month);
+      const generation = this.generate(
+        owner,
+        started,
+        record.data.earlier,
+        month,
+        progress,
+        abort.signal,
+      );
+      // If the limit wins, whatever the generation does afterwards is nobody's concern.
+      generation.catch(() => undefined);
+      const outcome = await Promise.race([
+        generation,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(new InsightsError(`Insights ran out of time while ${run.stage}. Try again.`)),
+            HARD_LIMIT,
+          );
+        }),
+      ]);
       data = {
         result: {
           generatedAt: this.now().toISOString(),
@@ -126,25 +196,55 @@ export class InsightsService {
         error: null,
       };
     } catch (error) {
-      if (!(error instanceof GeminiError || error instanceof InsightsError))
+      const expected = error instanceof GeminiError || error instanceof InsightsError;
+      if (!expected)
         console.error("Insights generation failed", {
+          stage: run.stage,
           name: error instanceof Error ? error.name : "unknown",
           message: error instanceof Error ? error.message.slice(0, 200) : "",
         });
       data = {
         ...record.data,
         run: null,
-        error:
-          error instanceof GeminiError || error instanceof InsightsError
-            ? error.message
-            : "Insights could not be generated. Try again.",
+        error: expected
+          ? error.message
+          : `Insights could not be generated: something failed while ${run.stage}. Try again.`,
       };
+    } finally {
+      clearTimeout(timer);
+      abort.abort();
+      settled = true;
     }
+    await writing;
     try {
-      await this.records.save(owner, "current", data, version);
+      try {
+        await this.records.save(owner, "current", data, version);
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+        // Either a progress save landed without reporting back, and the generation is still this
+        // one, or a newer request took over after this one stalled and its result is the one to
+        // keep.
+        const latest = await this.records.get(owner, "current");
+        if (latest?.data.run?.token !== run.token) return;
+        await this.records.save(owner, "current", data, latest.version);
+      }
     } catch (error) {
-      // A newer request took over after this one stalled; its result is the one to keep.
-      if (!(error instanceof ConflictError)) throw error;
+      if (error instanceof ConflictError) return;
+      console.error("Insights could not be saved", {
+        name: error instanceof Error ? error.name : "unknown",
+        message: error instanceof Error ? error.message.slice(0, 200) : "",
+      });
+      // Whatever was wrong with the result, the dashboard must not be left waiting.
+      const latest = await this.records.get(owner, "current").catch(() => null);
+      if (latest?.data.run?.token !== run.token) return;
+      await this.records
+        .save(
+          owner,
+          "current",
+          { ...record.data, run: null, error: "The insights could not be saved. Try again." },
+          latest.version,
+        )
+        .catch(() => undefined);
     }
   }
   private async transactions(owner: string, today: string, deadline: number) {
@@ -172,6 +272,8 @@ export class InsightsService {
     started: Date,
     earlier: StoredInsights["earlier"],
     month: Month,
+    progress: (stage: string) => void,
+    signal: AbortSignal,
   ) {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(started);
     const [source, ledger] = await Promise.all([
@@ -189,7 +291,12 @@ export class InsightsService {
       today,
     });
     const sandbox = new SqlSandbox(tables);
+    const stop = () => sandbox.kill();
+    signal.addEventListener("abort", stop);
     try {
+      if (signal.aborted) throw new InsightsError("Insights ran out of time. Try again.");
+      progress("loading your data for Gemini");
+      await sandbox.ready();
       return await writeInsights({
         model: this.model,
         sandbox,
@@ -200,9 +307,11 @@ export class InsightsService {
         earlier,
         deadline: started.getTime() + RUN_BUDGET,
         now: () => this.now().getTime(),
+        progress,
       });
     } finally {
-      await sandbox.close();
+      signal.removeEventListener("abort", stop);
+      sandbox.kill();
     }
   }
 }

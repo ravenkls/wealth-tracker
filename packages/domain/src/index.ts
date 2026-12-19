@@ -52,7 +52,7 @@ export type {
 export { calculateBudget, monthlyLine } from "./budget";
 export { netWorthAssets } from "./overview";
 export type { NetWorthAsset, OverviewSettings } from "./overview";
-export { includesPensions, pensionSetting } from "./overview";
+export { includesPensions, pensionSetting, subtractsCommitted } from "./overview";
 export {
   trackBudget,
   monthPace,

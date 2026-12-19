@@ -14,8 +14,8 @@ import {
 import { recurringPayments } from "../analysis/recurring";
 import { useLedger } from "../analysis/useLedger";
 
-// The same twelve-month window Analysis opens on, so both pages share one cached ledger.
-const HISTORY = 12;
+// The same twelve-month window Analysis opens on, so every page shares one cached ledger.
+export const HISTORY = 12;
 
 // Everything the Overview shows about spending, derived from the imported transactions.
 export function useSpending(data: AppData, enabled: boolean) {

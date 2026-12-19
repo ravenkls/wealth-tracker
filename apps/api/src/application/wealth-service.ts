@@ -103,9 +103,12 @@ export class WealthService {
     return this.store.preferences.save(userId, id, preferences, expectedVersion);
   }
   // Last write wins: a display preference toggled rapidly shouldn't raise version conflicts.
+  // A choice the caller leaves out keeps its stored value, so one control can't undo another.
   async saveOverview(userId: string, settings: OverviewSettings) {
-    await this.store.overview.upsert(userId, "current", settings);
-    return settings;
+    const stored = (await this.store.overview.get(userId, "current"))?.data;
+    const next: OverviewSettings = { ...stored, ...settings };
+    await this.store.overview.upsert(userId, "current", next);
+    return next;
   }
   async saveInvestmentTypes(
     userId: string,

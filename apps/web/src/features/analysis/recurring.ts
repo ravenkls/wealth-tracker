@@ -1,21 +1,67 @@
 import { categoryKey, median, merchantKey, type LedgerEntry } from "./ledgerModel";
 
+// `months` is how far a cadence moves on the calendar; weekly ones count days instead.
 const cadences = [
-  { id: "weekly", label: "Weekly", days: 7, perYear: 52.18, tolerance: 2, minimum: 4 },
-  { id: "fortnightly", label: "Fortnightly", days: 14, perYear: 26.09, tolerance: 2, minimum: 3 },
-  { id: "monthly", label: "Monthly", days: 30.44, perYear: 12, tolerance: 5, minimum: 3 },
-  { id: "quarterly", label: "Quarterly", days: 91.31, perYear: 4, tolerance: 10, minimum: 3 },
-  { id: "annual", label: "Annual", days: 365.25, perYear: 1, tolerance: 20, minimum: 2 },
+  { id: "weekly", label: "Weekly", days: 7, months: 0, perYear: 52.18, tolerance: 2, minimum: 4 },
+  {
+    id: "fortnightly",
+    label: "Fortnightly",
+    days: 14,
+    months: 0,
+    perYear: 26.09,
+    tolerance: 2,
+    minimum: 3,
+  },
+  {
+    id: "monthly",
+    label: "Monthly",
+    days: 30.44,
+    months: 1,
+    perYear: 12,
+    tolerance: 5,
+    minimum: 3,
+  },
+  {
+    id: "quarterly",
+    label: "Quarterly",
+    days: 91.31,
+    months: 3,
+    perYear: 4,
+    tolerance: 10,
+    minimum: 3,
+  },
+  {
+    id: "annual",
+    label: "Annual",
+    days: 365.25,
+    months: 12,
+    perYear: 1,
+    tolerance: 20,
+    minimum: 2,
+  },
 ] as const;
+type Cadence = (typeof cadences)[number];
 const DAY = 86400000;
 const time = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const isoDate = (value: number) => new Date(value).toISOString().slice(0, 10);
+
+// The date `steps` payments on from `date`. Monthly and longer cadences keep their day of the
+// month (or the month's last day), so a payment on the 1st is next expected on the 1st rather
+// than 30.44 days later on the 31st.
+function advance(date: string, cadence: Cadence, steps = 1) {
+  if (!cadence.months) return isoDate(time(date) + cadence.days * steps * DAY);
+  const [year, month, day] = date.split("-").map(Number);
+  const target = month! - 1 + cadence.months * steps;
+  const lastDay = new Date(Date.UTC(year!, target + 1, 0)).getUTCDate();
+  return isoDate(Date.UTC(year!, target, Math.min(day!, lastDay)));
+}
 
 export interface RecurringPayment {
   key: string;
   merchant: string;
   categoryId: string;
   direction: "out" | "in";
-  cadence: (typeof cadences)[number]["id"];
+  cadence: Cadence["id"];
   cadenceLabel: string;
   amount: number;
   monthly: number;
@@ -50,7 +96,7 @@ function detect(
   const latest = sorted.at(-1)!;
   const amount = Math.abs(latest.amount);
   const previous = Math.abs(sorted.at(-2)!.amount);
-  const next = new Date(time(latest.date) + cadence.days * DAY).toISOString().slice(0, 10);
+  const next = advance(latest.date, cadence);
   const overdue = (time(asOf) - time(next)) / DAY;
   return {
     key,
@@ -107,4 +153,42 @@ export function recurringPayments(entries: readonly LedgerEntry[], asOf: string)
     if (subset) found.push(subset);
   }
   return found.sort((a, b) => b.monthly - a.monthly);
+}
+
+export interface DuePayment {
+  key: string;
+  merchant: string;
+  categoryId: string;
+  date: string;
+  amount: number;
+  // Expected before `asOf` and not seen yet.
+  late: boolean;
+}
+/**
+ * Every outgoing payment still expected by `until`, soonest first: the next one of each regular
+ * payment that is still running, late or not, and any repeats that also fall before then.
+ */
+export function paymentsDue(
+  recurring: readonly RecurringPayment[],
+  asOf: string,
+  until: string,
+): DuePayment[] {
+  const due: DuePayment[] = [];
+  for (const payment of recurring) {
+    if (payment.direction !== "out" || payment.status === "lapsed") continue;
+    const cadence = cadences.find((item) => item.id === payment.cadence)!;
+    for (let step = 1; ; step++) {
+      const date = advance(payment.last, cadence, step);
+      if (date > until) break;
+      due.push({
+        key: `${payment.key}:${date}`,
+        merchant: payment.merchant,
+        categoryId: payment.categoryId,
+        date,
+        amount: payment.amount,
+        late: date < asOf,
+      });
+    }
+  }
+  return due.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 }

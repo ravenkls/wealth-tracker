@@ -1,10 +1,13 @@
-import { Box, Tooltip, Typography } from "@mui/material";
+import { Box, Link as MuiLink, Tooltip, Typography } from "@mui/material";
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { colors, tint } from "../../components/charts/chartData";
 import { ChartEmpty, chartMoney } from "../../components/charts/ChartFrame";
 import { formatPounds } from "../../lib/money";
+import { formatDate } from "../analysis/highlights";
 import { balanceComposition, foldRows } from "./balanceComposition";
 import type { BalanceAsset, BalanceRow } from "./balanceComposition";
+import type { CommittedSpending } from "./committedSpending";
 
 const labels: Record<BalanceAsset, string> = {
   cash: "Cash",
@@ -16,6 +19,13 @@ const hatch = (line: string, spacing: number) =>
   `repeating-linear-gradient(135deg, ${line} 0 1.5px, transparent 1.5px ${spacing}px)`;
 // Cash that is owed stays in place but is hollowed out: dimmed towards the card, with fine lines.
 const owedFill = `${hatch(tint(colors.cash, 0.5), 7)}, color-mix(in srgb, var(--chart-surface) 76%, transparent)`;
+const dots = (dot: string, spacing: number) =>
+  `radial-gradient(circle at ${spacing / 2}px ${spacing / 2}px, ${dot} ${spacing / 5}px, transparent ${spacing / 4}px) 0 0 / ${spacing}px ${spacing}px`;
+// Cash already committed is dimmed less than cash owed, and dotted rather than lined, so the two
+// read apart even where they are only a few pixels wide.
+const committedFill = `${dots("color-mix(in srgb, var(--chart-surface) 80%, transparent)", 6)}, color-mix(in srgb, var(--chart-surface) 42%, transparent)`;
+// A bracket narrower than this is a smudge, so it is left out and the shading speaks for itself.
+const bracketMin = 12;
 const easing = {
   transition: "flex-grow .45s ease, margin-left .45s ease",
   "@media (prefers-reduced-motion: reduce)": { transition: "none" },
@@ -23,29 +33,51 @@ const easing = {
 const percent = (share: number) =>
   share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 
-function Stat({ label, value }: { readonly label: string; readonly value: string }) {
+function Stat({
+  label,
+  value,
+  color,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly color?: string;
+}) {
   return (
     <Box>
       <Typography color="text.secondary" sx={{ fontSize: 12 }}>
         {label}
       </Typography>
-      <Typography sx={{ fontSize: 16, fontWeight: 600, whiteSpace: "nowrap" }}>{value}</Typography>
+      <Typography
+        sx={{ fontSize: 16, fontWeight: 600, whiteSpace: "nowrap", ...(color ? { color } : {}) }}
+      >
+        {value}
+      </Typography>
     </Box>
   );
 }
 
-function Swatch({ color, owed }: { readonly color: string; readonly owed?: boolean }) {
+function Swatch({
+  color,
+  carved,
+}: {
+  readonly color: string;
+  /** Cash that is not free to spend: lined where it is owed, dotted where it is committed. */
+  readonly carved?: "owed" | "committed";
+}) {
   return (
     <Box
       aria-hidden
       sx={{
-        width: owed ? 12 : 10,
+        width: carved ? 12 : 10,
         height: 10,
         borderRadius: "3px",
         flexShrink: 0,
-        ...(owed
+        ...(carved
           ? {
-              background: `${hatch(tint(color, 0.75), 4)}, color-mix(in srgb, ${color} 22%, var(--chart-surface))`,
+              background:
+                carved === "owed"
+                  ? `${hatch(tint(color, 0.75), 4)}, color-mix(in srgb, ${color} 22%, var(--chart-surface))`
+                  : `${dots("var(--chart-surface)", 4)}, color-mix(in srgb, ${color} 60%, var(--chart-surface))`,
               boxShadow: `inset 0 0 0 1px ${tint(color, 0.55)}`,
             }
           : { bgcolor: color }),
@@ -54,24 +86,63 @@ function Swatch({ color, owed }: { readonly color: string; readonly owed?: boole
   );
 }
 
-// One kind of account: its total, then each account with its exact balance.
+// The line under a carved-out stretch of cash. It sizes its own container, so the mark can drop
+// away by itself when the stretch is too narrow to bracket.
+function Bracket({
+  right,
+  width,
+  color,
+}: {
+  readonly right: number | string;
+  readonly width: string;
+  readonly color: string;
+}) {
+  return (
+    <Box
+      sx={{ position: "absolute", top: 0, right, width, height: 5, containerType: "inline-size" }}
+    >
+      <Box
+        sx={{
+          display: "none",
+          [`@container (min-width: ${bracketMin}px)`]: { display: "block" },
+          height: "100%",
+          border: "1.5px solid",
+          borderTop: 0,
+          borderColor: color,
+          borderRadius: "0 0 4px 4px",
+          opacity: 0.8,
+        }}
+      />
+    </Box>
+  );
+}
+
+const line = { display: "flex", justifyContent: "space-between", gap: 1.5, fontSize: 13 };
+const list = {
+  listStyle: "none",
+  m: 0,
+  p: 0,
+  display: "grid",
+  gridTemplateColumns: "minmax(0,1fr)",
+  rowGap: 0.5,
+};
+
+// A heading with its total, whatever is listed under it, and an optional closing figure.
 function Section({
   swatch,
   title,
   share,
   total,
-  rows,
   footer,
+  children,
 }: {
   readonly swatch: ReactNode;
   readonly title: string;
   readonly share?: string;
   readonly total: string;
-  readonly rows: readonly BalanceRow[];
-  readonly footer?: { readonly label: string; readonly value: string };
+  readonly footer?: { readonly label: string; readonly value: string; readonly color?: string };
+  readonly children: ReactNode;
 }) {
-  const { shown, folded } = foldRows(rows, 8);
-  const line = { display: "flex", justifyContent: "space-between", gap: 1.5, fontSize: 13 };
   return (
     <Box component="section" aria-label={title} sx={{ minWidth: 0 }}>
       <Box
@@ -104,61 +175,16 @@ function Section({
           {total}
         </Box>
       </Box>
-      <Box
-        component="ul"
-        sx={{
-          listStyle: "none",
-          m: 0,
-          p: 0,
-          display: "grid",
-          gridTemplateColumns: "minmax(0,1fr)",
-          rowGap: 0.5,
-        }}
-      >
-        {shown.map((row) => (
-          <Box component="li" key={row.id} sx={line}>
-            <Typography
-              noWrap
-              title={row.name}
-              sx={{ fontSize: "inherit", opacity: 0.82, minWidth: 0 }}
-            >
-              {row.name}
-            </Typography>
-            <Box component="span" sx={{ whiteSpace: "nowrap" }}>
-              {chartMoney(row.value)}
-            </Box>
-          </Box>
-        ))}
-        {folded.length > 0 && (
-          <Tooltip
-            arrow
-            title={
-              <Box sx={{ display: "grid", rowGap: 0.25 }}>
-                {folded.map((row) => (
-                  <Box key={row.id}>
-                    {row.name} · {chartMoney(row.value)}
-                  </Box>
-                ))}
-              </Box>
-            }
-          >
-            <Box component="li" tabIndex={0} sx={{ ...line, borderRadius: 1 }}>
-              <Typography color="text.secondary" sx={{ fontSize: "inherit" }}>
-                {folded.length} smaller
-              </Typography>
-              <Box component="span" sx={{ whiteSpace: "nowrap" }}>
-                {chartMoney(folded.reduce((sum, row) => sum + row.value, 0))}
-              </Box>
-            </Box>
-          </Tooltip>
-        )}
-      </Box>
+      {children}
       {footer && (
         <Box
           sx={{ ...line, fontWeight: 600, mt: 1.25, pt: 1, borderTop: 1, borderColor: "divider" }}
         >
           <span>{footer.label}</span>
-          <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+          <Box
+            component="span"
+            sx={{ whiteSpace: "nowrap", ...(footer.color ? { color: footer.color } : {}) }}
+          >
             {footer.value}
           </Box>
         </Box>
@@ -167,21 +193,151 @@ function Section({
   );
 }
 
+// The rows past the fold, as one closing row whose tooltip lists what it holds.
+function Folded({
+  label,
+  rows,
+}: {
+  readonly label: string;
+  readonly rows: readonly { readonly id: string; readonly name: string; readonly value: number }[];
+}) {
+  return (
+    <Tooltip
+      arrow
+      title={
+        <Box sx={{ display: "grid", rowGap: 0.25 }}>
+          {rows.map((row) => (
+            <Box key={row.id}>
+              {row.name} · {chartMoney(row.value)}
+            </Box>
+          ))}
+        </Box>
+      }
+    >
+      <Box component="li" tabIndex={0} sx={{ ...line, borderRadius: 1 }}>
+        <Typography color="text.secondary" sx={{ fontSize: "inherit" }}>
+          {rows.length} {label}
+        </Typography>
+        <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+          {chartMoney(rows.reduce((sum, row) => sum + row.value, 0))}
+        </Box>
+      </Box>
+    </Tooltip>
+  );
+}
+
+// Each account of one kind with its exact balance.
+function Accounts({ rows }: { readonly rows: readonly BalanceRow[] }) {
+  const { shown, folded } = foldRows(rows, 8);
+  return (
+    <Box component="ul" sx={list}>
+      {shown.map((row) => (
+        <Box component="li" key={row.id} sx={line}>
+          <Typography
+            noWrap
+            title={row.name}
+            sx={{ fontSize: "inherit", opacity: 0.82, minWidth: 0 }}
+          >
+            {row.name}
+          </Typography>
+          <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+            {chartMoney(row.value)}
+          </Box>
+        </Box>
+      ))}
+      {folded.length > 0 && <Folded label="smaller" rows={folded} />}
+    </Box>
+  );
+}
+
+// Each regular payment still to leave this month, soonest first, with the day it is expected.
+function Payments({ committed }: { readonly committed: CommittedSpending }) {
+  const { shown, folded } = foldRows(
+    committed.rows.map((row) => ({
+      ...row,
+      id: row.key,
+      name: `${formatDate(row.date)} · ${row.merchant}`,
+      value: row.amount,
+    })),
+    8,
+  );
+  const count = committed.rows.length;
+  return (
+    <>
+      <Typography color="text.secondary" sx={{ fontSize: 12, mb: 1.25 }}>
+        {count} regular {count === 1 ? "payment" : "payments"} still to leave by{" "}
+        {formatDate(committed.until)}
+      </Typography>
+      <Box component="ul" sx={{ ...list, rowGap: 0.75 }}>
+        {shown.map((row) => (
+          <Box component="li" key={row.id} sx={{ ...line, alignItems: "baseline" }}>
+            <Box
+              component="span"
+              sx={{
+                width: 48,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+                color: row.late ? "warning.main" : "text.secondary",
+              }}
+            >
+              {formatDate(row.date)}
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "baseline", gap: 1 }}>
+              <Typography
+                noWrap
+                title={row.merchant}
+                sx={{ fontSize: "inherit", opacity: 0.82, minWidth: 0 }}
+              >
+                {row.merchant}
+              </Typography>
+              {row.late && (
+                <Box
+                  component="span"
+                  sx={{
+                    px: 0.875,
+                    border: 1,
+                    borderColor: "warning.main",
+                    borderRadius: 99,
+                    fontSize: 11,
+                    color: "warning.main",
+                    flexShrink: 0,
+                  }}
+                >
+                  Late
+                </Box>
+              )}
+            </Box>
+            <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+              {chartMoney(row.amount)}
+            </Box>
+          </Box>
+        ))}
+        {folded.length > 0 && <Folded label="later" rows={folded} />}
+      </Box>
+    </>
+  );
+}
+
 /**
  * Everything held as one bar, a slice per account, with what is owed hollowed out of the cash it
- * will be paid from. The lists underneath carry every exact figure, so the bar is decoration to a
- * screen reader.
+ * will be paid from and, when asked for, what is committed for the rest of the month beside it.
+ * The lists underneath carry every exact figure, so the bar is decoration to a screen reader.
  */
 export function BalanceStrip({
   rows,
   includePensions,
+  committed,
   empty,
 }: {
   readonly rows: readonly BalanceRow[];
   readonly includePensions: boolean;
+  /** Regular payments still to leave this month, when they are being taken off cash. */
+  readonly committed?: CommittedSpending | null;
   readonly empty: string;
 }) {
-  const figures = balanceComposition(rows, includePensions);
+  const figures = balanceComposition(rows, includePensions, committed?.total ?? 0);
+  // Nothing left to pay is nothing to subtract, so the card reads as it does without the option.
+  const spoken = committed && committed.total > 0 ? committed : null;
   // Pensions keep their place on the bar when excluded, at no width, so the rest eases into the room.
   const bar = balanceComposition(rows, true).groups.map((group) => ({
     ...group,
@@ -199,9 +355,13 @@ export function BalanceStrip({
       title={labels[item.asset]}
       {...(groups.length > 1 ? { share: percent(item.share) } : {})}
       total={formatPounds(item.total)}
-      rows={item.rows}
-    />
+    >
+      <Accounts rows={item.rows} />
+    </Section>
   );
+  // What cash comes to once everything carved out of it has gone.
+  const left = spoken ? figures.freeCash : figures.cashAfterDebts;
+  const share = (part: number) => `${(part / figures.cash) * 100}%`;
   const excluded = !includePensions && figures.hiddenPensions !== 0;
   const notes = [
     excluded ? `Pensions of ${formatPounds(figures.hiddenPensions)} are left out.` : "",
@@ -236,7 +396,7 @@ export function BalanceStrip({
             {formatPounds(figures.net)}
           </Typography>
         </Box>
-        {figures.owed > 0 && (
+        {(figures.owed > 0 || spoken) && (
           <Box
             sx={{
               display: "flex",
@@ -250,8 +410,15 @@ export function BalanceStrip({
             }}
           >
             <Stat label="Held" value={formatPounds(figures.held)} />
-            <Stat label="Owed" value={`− ${formatPounds(figures.owed)}`} />
-            <Stat label="Cash after debts" value={formatPounds(figures.cashAfterDebts)} />
+            {figures.owed > 0 && <Stat label="Owed" value={`− ${formatPounds(figures.owed)}`} />}
+            {spoken ? (
+              <>
+                <Stat label="Committed" value={`− ${formatPounds(figures.committed)}`} />
+                <Stat label="Free cash" value={formatPounds(left)} color="primary.main" />
+              </>
+            ) : (
+              <Stat label="Cash after debts" value={formatPounds(left)} />
+            )}
           </Box>
         )}
       </Box>
@@ -297,6 +464,23 @@ export function BalanceStrip({
                     />
                   </Tooltip>
                 ))}
+                {item.asset === "cash" && figures.committedCovered > 0 && (
+                  <Tooltip
+                    arrow
+                    title={`Committed · ${chartMoney(figures.committed)} · ${percent(figures.committedCovered / figures.cash)} of your cash`}
+                  >
+                    <Box
+                      sx={{
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        right: share(figures.covered),
+                        width: share(figures.committedCovered),
+                        background: committedFill,
+                      }}
+                    />
+                  </Tooltip>
+                )}
                 {item.asset === "cash" && figures.covered > 0 && (
                   <Tooltip
                     arrow
@@ -308,7 +492,7 @@ export function BalanceStrip({
                         top: 0,
                         bottom: 0,
                         right: 0,
-                        width: `${(figures.covered / figures.cash) * 100}%`,
+                        width: share(figures.covered),
                         background: owedFill,
                       }}
                     />
@@ -317,8 +501,8 @@ export function BalanceStrip({
               </Box>
             ))}
           </Box>
-          {figures.covered > 0 && (
-            // The same widths again, so the bracket sits exactly under the hollowed-out cash.
+          {figures.covered + figures.committedCovered > 0 && (
+            // The same widths again, so each bracket sits exactly under the cash it marks.
             <Box sx={{ display: "flex", gap: `${groupGap}px`, height: 7, mt: "6px" }}>
               {bar.map((item) => (
                 <Box
@@ -332,21 +516,20 @@ export function BalanceStrip({
                     ...easing,
                   }}
                 >
-                  {item.asset === "cash" && (
-                    <Box
-                      sx={{
-                        position: "absolute",
-                        top: 0,
-                        right: 0,
-                        width: `${(figures.covered / figures.cash) * 100}%`,
-                        height: 5,
-                        border: "1.5px solid",
-                        borderTop: 0,
-                        borderColor: "error.main",
-                        borderRadius: "0 0 4px 4px",
-                        opacity: 0.8,
-                      }}
+                  {item.asset === "cash" && figures.committedCovered > 0 && (
+                    <Bracket
+                      // A sliver of room keeps the two brackets from running into one line.
+                      right={figures.covered > 0 ? `calc(${share(figures.covered)} + 3px)` : 0}
+                      width={
+                        figures.covered > 0
+                          ? `calc(${share(figures.committedCovered)} - 3px)`
+                          : share(figures.committedCovered)
+                      }
+                      color="warning.main"
                     />
+                  )}
+                  {item.asset === "cash" && figures.covered > 0 && (
+                    <Bracket right={0} width={share(figures.covered)} color="error.main" />
                   )}
                 </Box>
               ))}
@@ -354,16 +537,27 @@ export function BalanceStrip({
           )}
         </Box>
       )}
-      {figures.owed > 0 && (
+      {(figures.owed > 0 || spoken) && (
         <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.75 }}>
-          <Box component="span" sx={{ color: "error.main" }}>
-            {formatPounds(figures.owed)} owed
-          </Box>
-          {figures.shortfall > 0
+          {figures.owed > 0 && (
+            <Box component="span" sx={{ color: "error.main" }}>
+              {formatPounds(figures.owed)} owed
+            </Box>
+          )}
+          {figures.owed > 0 && spoken && " · "}
+          {spoken && (
+            <>
+              <Box component="span" sx={{ color: "warning.main" }}>
+                {formatPounds(figures.committed)} committed
+              </Box>
+              {` by ${formatDate(spoken.until)}`}
+            </>
+          )}
+          {left < 0
             ? figures.cash > 0
-              ? ` · ${formatPounds(figures.shortfall)} more than the cash you hold`
+              ? ` · ${formatPounds(-left)} more than the cash you hold`
               : " · with no cash held against it"
-            : ` · leaves ${formatPounds(figures.cashAfterDebts)} of cash that is yours`}
+            : ` · leaves ${formatPounds(left)} of cash that is ${spoken ? "free" : "yours"}`}
         </Typography>
       )}
       {/* Newspaper columns: the sections pack into as many as fit, balanced in height. */}
@@ -380,14 +574,52 @@ export function BalanceStrip({
         {cash && section(cash)}
         {debts.length > 0 && (
           <Section
-            swatch={<Swatch color={colors.cash} owed />}
+            swatch={<Swatch color={colors.cash} carved="owed" />}
             title={cash ? "Owed against cash" : "Owed"}
             total={`− ${formatPounds(figures.owed)}`}
-            rows={debts}
             {...(cash
               ? { footer: { label: "Cash after debts", value: chartMoney(figures.cashAfterDebts) } }
               : {})}
-          />
+          >
+            <Accounts rows={debts} />
+          </Section>
+        )}
+        {spoken && (
+          <Box>
+            <Section
+              swatch={<Swatch color={colors.cash} carved="committed" />}
+              title="Committed this month"
+              total={`− ${formatPounds(figures.committed)}`}
+              footer={{
+                label: "Free cash",
+                value: chartMoney(figures.freeCash),
+                ...(figures.freeCash >= 0 ? { color: "primary.main" } : {}),
+              }}
+            >
+              <Payments committed={spoken} />
+            </Section>
+            <Typography
+              color="text.secondary"
+              sx={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                columnGap: 1.5,
+                rowGap: 0.5,
+                fontSize: 12,
+                mt: 1.5,
+              }}
+            >
+              <span>
+                {spoken.paid > 0
+                  ? `${spoken.paid} already paid this month ${spoken.paid === 1 ? "is" : "are"} not counted`
+                  : "Nothing regular has been paid yet this month"}
+              </span>
+              <MuiLink component={Link} to="/analysis?tab=recurring" color="primary">
+                Regular payments
+              </MuiLink>
+            </Typography>
+          </Box>
         )}
         {investments && section(investments)}
         {pensions && section(pensions)}

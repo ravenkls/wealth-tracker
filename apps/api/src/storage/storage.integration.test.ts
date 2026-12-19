@@ -528,6 +528,14 @@ it("persists overview asset selection per user with the latest write winning", a
   expect((await reloaded.bootstrap("overview-user")).overview).toEqual({
     netWorthAssets: ["cash", "pensions"],
   });
+  // A choice left out of a save keeps what was stored.
+  await service.saveOverview("overview-user", {
+    netWorthAssets: ["cash"],
+    subtractCommitted: true,
+  });
+  expect(
+    await service.saveOverview("overview-user", { netWorthAssets: ["cash", "pensions"] }),
+  ).toEqual({ netWorthAssets: ["cash", "pensions"], subtractCommitted: true });
   expect((await reloaded.bootstrap("other-overview-user")).overview).toBeNull();
 });
 

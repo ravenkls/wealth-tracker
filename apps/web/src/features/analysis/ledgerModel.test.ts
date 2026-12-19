@@ -204,6 +204,17 @@ describe("recurringPayments", () => {
     expect(found[0]!.priceChange).toEqual({ from: 1099, to: 1299 });
     expect(found[0]!.next).toBe("2026-10-05");
   });
+  it("expects a monthly payment on the same day of the next month", () => {
+    const next = (dates: readonly string[]) =>
+      recurringPayments(
+        dates.map((date) => entry(date, -95000, { merchant: "Landlord" })),
+        dates.at(-1)!,
+      )[0]!.next;
+    // Not 30.44 days on, which would land a day early after a 31-day month.
+    expect(next(["2026-10-01", "2026-11-01", "2026-12-01"])).toBe("2027-01-01");
+    // A day the next month lacks falls on its last day.
+    expect(next(["2026-08-31", "2026-09-30", "2026-10-31"])).toBe("2026-11-30");
+  });
   it("finds a subscription hidden among ad-hoc purchases at the same merchant", () => {
     const prime = ["2026-06-10", "2026-07-10", "2026-08-10", "2026-09-10"].map((date) =>
       entry(date, -899, { merchant: "Amazon" }),

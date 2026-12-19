@@ -235,7 +235,7 @@ export function createRouter(d: ApiDependencies) {
         ),
       save: protectedProcedure
         .meta({
-          mcp: "Choose which asset classes count towards the totals shown across the app. Send the full list: all three to count pensions, or cash and investments to leave pensions out.",
+          mcp: "Choose which asset classes count towards the totals shown across the app. Send the full list: all three to count pensions, or cash and investments to leave pensions out. subtractCommitted, when sent, sets whether regular payments still due this month are taken off the cash shown on Accounts; leave it out to keep the current choice.",
         })
         .input(
           z.object({
@@ -246,9 +246,19 @@ export function createRouter(d: ApiDependencies) {
                 (assets) => new Set(assets).size === assets.length,
                 "Choose each asset once.",
               ),
+            subtractCommitted: z.boolean().optional(),
           }),
         )
-        .mutation(({ ctx, input }) => run(() => d.wealth.saveOverview(ctx.user.userId, input))),
+        .mutation(({ ctx, input }) =>
+          run(() =>
+            d.wealth.saveOverview(ctx.user.userId, {
+              netWorthAssets: input.netWorthAssets,
+              ...(input.subtractCommitted === undefined
+                ? {}
+                : { subtractCommitted: input.subtractCommitted }),
+            }),
+          ),
+        ),
     }),
     preferences: router({
       list: protectedProcedure

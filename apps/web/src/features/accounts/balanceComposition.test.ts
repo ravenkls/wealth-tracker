@@ -77,3 +77,36 @@ describe("foldRows", () => {
     expect(folded.map((row) => row.value)).toEqual([3, 2, 1]);
   });
 });
+
+describe("committed spending", () => {
+  it("comes off the cash that debts leave", () => {
+    const result = balanceComposition(rows, true, 40_000);
+    expect(result.cashAfterDebts).toBe(100_000);
+    expect(result.committed).toBe(40_000);
+    expect(result.committedCovered).toBe(40_000);
+    expect(result.freeCash).toBe(60_000);
+    // Net worth is untouched: a bill that has not left yet is not a debt.
+    expect(result.net).toBe(1_800_000);
+  });
+
+  it("is only drawn as far as there is cash to meet it", () => {
+    expect(balanceComposition(rows, true, 150_000)).toMatchObject({
+      committedCovered: 100_000,
+      freeCash: -50_000,
+    });
+    const overdrawn = balanceComposition(
+      rows.map((row) => (row.id === "card" ? { ...row, value: -400_000 } : row)),
+      true,
+      40_000,
+    );
+    expect(overdrawn).toMatchObject({ covered: 300_000, committedCovered: 0, freeCash: -160_000 });
+  });
+
+  it("changes nothing when there is none", () => {
+    expect(balanceComposition(rows, true)).toMatchObject({
+      committed: 0,
+      committedCovered: 0,
+      freeCash: 100_000,
+    });
+  });
+});

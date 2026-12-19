@@ -165,6 +165,11 @@ it("protects overview settings and validates net-worth asset choices", async () 
   expect(services.wealth.saveOverview).toHaveBeenCalledWith("overview-user", {
     netWorthAssets: ["cash", "pensions"],
   });
+  await caller.overview.save({ netWorthAssets: ["cash"], subtractCommitted: true });
+  expect(services.wealth.saveOverview).toHaveBeenLastCalledWith("overview-user", {
+    netWorthAssets: ["cash"],
+    subtractCommitted: true,
+  });
 });
 
 it("protects Endute mutations and accepts only the single-key credential contract", async () => {

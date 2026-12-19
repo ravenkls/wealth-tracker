@@ -32,8 +32,10 @@ describe("committedSpending", () => {
       // Paid on the 1st, so next due on 1 January: outside the month.
       ...paid("Landlord", -95000, ["2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"]),
       ...paid("Energy", -11840, ["2026-09-21", "2026-10-21", "2026-11-21"]),
-      // Expected two days ago and not seen yet.
+      // Expected two days ago and not seen yet: its date has passed, so it no longer counts.
       ...paid("Netflix", -1299, ["2026-09-17", "2026-10-17", "2026-11-17"]),
+      // Expected today.
+      ...paid("Water", -3100, ["2026-09-19", "2026-10-19", "2026-11-19"]),
       ...paid("Milk", -500, ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"]),
       ...paid("Old Gym", -2000, ["2026-05-05", "2026-06-05", "2026-07-05"]),
       ...paid("Employer", 300000, ["2026-09-28", "2026-10-28", "2026-11-28"]),
@@ -42,23 +44,29 @@ describe("committedSpending", () => {
   );
   const committed = committedSpending(recurring, asOf);
 
-  it("lists every regular outgoing still expected by the end of the month, soonest first", () => {
+  it("lists every regular outgoing expected from today to the end of the month", () => {
     expect(committed.until).toBe("2026-12-31");
-    expect(committed.rows.map((row) => [row.date, row.merchant, row.amount, row.late])).toEqual([
-      ["2026-12-17", "Netflix", 1299, true],
-      ["2026-12-21", "Energy", 11840, false],
-      ["2026-12-21", "Milk", 500, false],
-      ["2026-12-28", "Milk", 500, false],
+    expect(committed.rows.map((row) => [row.date, row.merchant, row.amount])).toEqual([
+      ["2026-12-19", "Water", 3100],
+      ["2026-12-21", "Energy", 11840],
+      ["2026-12-21", "Milk", 500],
+      ["2026-12-28", "Milk", 500],
     ]);
-    expect(committed.total).toBe(14139);
+    expect(committed.total).toBe(15940);
   });
 
-  it("leaves out what has been paid, what has stopped and what comes in", () => {
+  it("leaves out dates that have passed, what has stopped and what comes in", () => {
     const merchants = committed.rows.map((row) => row.merchant);
-    for (const absent of ["Landlord", "Old Gym", "Employer"])
+    for (const absent of ["Landlord", "Netflix", "Old Gym", "Employer"])
       expect(merchants).not.toContain(absent);
-    // The landlord and this month's milk have both been paid already.
-    expect(committed.paid).toBe(2);
+  });
+
+  it("drops a payment the day after it was expected, seen or not", () => {
+    expect(committedSpending(recurring, "2026-12-20").rows.map((row) => row.merchant)).toEqual([
+      "Energy",
+      "Milk",
+      "Milk",
+    ]);
   });
 
   it("has nothing left once the month's payments have all gone", () => {
@@ -66,6 +74,6 @@ describe("committedSpending", () => {
       paid("Energy", -11840, ["2026-10-21", "2026-11-21", "2026-12-21"]),
       "2026-12-28",
     );
-    expect(committedSpending(late, "2026-12-28")).toMatchObject({ rows: [], total: 0, paid: 1 });
+    expect(committedSpending(late, "2026-12-28")).toMatchObject({ rows: [], total: 0 });
   });
 });

@@ -161,16 +161,15 @@ export interface DuePayment {
   categoryId: string;
   date: string;
   amount: number;
-  // Expected before `asOf` and not seen yet.
-  late: boolean;
 }
 /**
- * Every outgoing payment still expected by `until`, soonest first: the next one of each regular
- * payment that is still running, late or not, and any repeats that also fall before then.
+ * Every outgoing payment expected from `from` to `until`, soonest first: each date a regular
+ * payment that is still running falls on in that stretch. It goes by the calendar alone, so an
+ * expected date that has passed drops out whether or not the payment was seen.
  */
 export function paymentsDue(
   recurring: readonly RecurringPayment[],
-  asOf: string,
+  from: string,
   until: string,
 ): DuePayment[] {
   const due: DuePayment[] = [];
@@ -180,13 +179,13 @@ export function paymentsDue(
     for (let step = 1; ; step++) {
       const date = advance(payment.last, cadence, step);
       if (date > until) break;
+      if (date < from) continue;
       due.push({
         key: `${payment.key}:${date}`,
         merchant: payment.merchant,
         categoryId: payment.categoryId,
         date,
         amount: payment.amount,
-        late: date < asOf,
       });
     }
   }

@@ -250,7 +250,7 @@ function Accounts({ rows }: { readonly rows: readonly BalanceRow[] }) {
   );
 }
 
-// Each regular payment still to leave this month, soonest first, with the day it is expected.
+// Each regular payment expected in what is left of the month, soonest first, with its day.
 function Payments({ committed }: { readonly committed: CommittedSpending }) {
   const { shown, folded } = foldRows(
     committed.rows.map((row) => ({
@@ -265,7 +265,7 @@ function Payments({ committed }: { readonly committed: CommittedSpending }) {
   return (
     <>
       <Typography color="text.secondary" sx={{ fontSize: 12, mb: 1.25 }}>
-        {count} regular {count === 1 ? "payment" : "payments"} still to leave by{" "}
+        {count} regular {count === 1 ? "payment" : "payments"} expected from today to{" "}
         {formatDate(committed.until)}
       </Typography>
       <Box component="ul" sx={{ ...list, rowGap: 0.75 }}>
@@ -277,7 +277,7 @@ function Payments({ committed }: { readonly committed: CommittedSpending }) {
                 width: 48,
                 flexShrink: 0,
                 whiteSpace: "nowrap",
-                color: row.late ? "warning.main" : "text.secondary",
+                color: "text.secondary",
               }}
             >
               {formatDate(row.date)}
@@ -290,22 +290,6 @@ function Payments({ committed }: { readonly committed: CommittedSpending }) {
               >
                 {row.merchant}
               </Typography>
-              {row.late && (
-                <Box
-                  component="span"
-                  sx={{
-                    px: 0.875,
-                    border: 1,
-                    borderColor: "warning.main",
-                    borderRadius: 99,
-                    fontSize: 11,
-                    color: "warning.main",
-                    flexShrink: 0,
-                  }}
-                >
-                  Late
-                </Box>
-              )}
             </Box>
             <Box component="span" sx={{ whiteSpace: "nowrap" }}>
               {chartMoney(row.amount)}
@@ -598,23 +582,7 @@ export function BalanceStrip({
             >
               <Payments committed={spoken} />
             </Section>
-            <Typography
-              color="text.secondary"
-              sx={{
-                display: "flex",
-                flexWrap: "wrap",
-                justifyContent: "space-between",
-                columnGap: 1.5,
-                rowGap: 0.5,
-                fontSize: 12,
-                mt: 1.5,
-              }}
-            >
-              <span>
-                {spoken.paid > 0
-                  ? `${spoken.paid} already paid this month ${spoken.paid === 1 ? "is" : "are"} not counted`
-                  : "Nothing regular has been paid yet this month"}
-              </span>
+            <Typography sx={{ fontSize: 12, mt: 1.5, textAlign: "right" }}>
               <MuiLink component={Link} to="/analysis?tab=recurring" color="primary">
                 Regular payments
               </MuiLink>

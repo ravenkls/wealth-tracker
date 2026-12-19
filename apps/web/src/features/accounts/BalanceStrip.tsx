@@ -56,6 +56,30 @@ function Stat({
   );
 }
 
+// One term of the cash sum. Its sign travels with it, so a wrapped row still reads as a sum.
+function Term({
+  sign,
+  label,
+  value,
+  color,
+}: {
+  readonly sign?: "−" | "=";
+  readonly label: string;
+  readonly value: string;
+  readonly color?: string;
+}) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "flex-end", gap: 1.5 }}>
+      {sign && (
+        <Typography component="span" color="text.secondary" sx={{ fontSize: 16, lineHeight: 1.4 }}>
+          {sign}
+        </Typography>
+      )}
+      <Stat label={label} value={value} {...(color ? { color } : {})} />
+    </Box>
+  );
+}
+
 function Swatch({
   color,
   carved,
@@ -366,7 +390,7 @@ export function BalanceStrip({
       >
         <Box>
           <Typography color="text.secondary" sx={{ fontSize: 12 }}>
-            {figures.owed > 0 ? "Net" : "Held"}
+            {figures.owed > 0 ? "Net worth" : "Held"}
             {excluded ? ", excluding pensions" : ""}
           </Typography>
           <Typography
@@ -385,24 +409,22 @@ export function BalanceStrip({
             sx={{
               display: "flex",
               flexWrap: "wrap",
-              columnGap: 3.5,
+              columnGap: 1.5,
               rowGap: 1,
               pb: 0.5,
-              pl: { sm: 3.5 },
-              borderLeft: { sm: 1 },
-              borderColor: { sm: "divider" },
             }}
           >
-            <Stat label="Held" value={formatPounds(figures.held)} />
-            {figures.owed > 0 && <Stat label="Owed" value={`− ${formatPounds(figures.owed)}`} />}
-            {spoken ? (
-              <>
-                <Stat label="Committed" value={`− ${formatPounds(figures.committed)}`} />
-                <Stat label="Free cash" value={formatPounds(left)} color="primary.main" />
-              </>
-            ) : (
-              <Stat label="Cash after debts" value={formatPounds(left)} />
-            )}
+            {/* A sum that starts from cash, in exact pence so it always adds up. What is held
+                in investments and pensions takes no part in it. */}
+            <Term label="Cash" value={chartMoney(figures.cash)} />
+            {figures.owed > 0 && <Term sign="−" label="Owed" value={chartMoney(figures.owed)} />}
+            {spoken && <Term sign="−" label="Committed" value={chartMoney(figures.committed)} />}
+            <Term
+              sign="="
+              label={spoken ? "Free cash" : "Cash after debts"}
+              value={left < 0 ? `− ${chartMoney(-left)}` : chartMoney(left)}
+              {...(left < 0 ? { color: "error.main" } : spoken ? { color: "primary.main" } : {})}
+            />
           </Box>
         )}
       </Box>
@@ -525,23 +547,26 @@ export function BalanceStrip({
         <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.75 }}>
           {figures.owed > 0 && (
             <Box component="span" sx={{ color: "error.main" }}>
-              {formatPounds(figures.owed)} owed
+              {chartMoney(figures.owed)} owed
             </Box>
           )}
           {figures.owed > 0 && spoken && " · "}
           {spoken && (
             <>
               <Box component="span" sx={{ color: "warning.main" }}>
-                {formatPounds(figures.committed)} committed
+                {chartMoney(figures.committed)} committed
               </Box>
               {` by ${formatDate(spoken.until)}`}
             </>
           )}
+          {/* The sum above says what is left; this only speaks up when nothing is. */}
           {left < 0
             ? figures.cash > 0
-              ? ` · ${formatPounds(-left)} more than the cash you hold`
+              ? ` · ${chartMoney(-left)} more than the cash you hold`
               : " · with no cash held against it"
-            : ` · leaves ${formatPounds(left)} of cash that is ${spoken ? "free" : "yours"}`}
+            : spoken
+              ? ""
+              : " against your cash"}
         </Typography>
       )}
       {/* Newspaper columns: the sections pack into as many as fit, balanced in height. */}

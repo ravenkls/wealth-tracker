@@ -117,3 +117,5 @@ Accounts has a "Subtract committed" switch beside "Include pensions", saved with
 Expected dates for monthly, quarterly and annual payments now keep their day of the month instead of adding 30.44, 91.31 or 365.25 days, which had put a payment made on the 1st of a 31-day month back into the same month. Saving the overview setting keeps any choice the caller leaves out, so the pensions switch and this one cannot overwrite each other.
 
 Verified with `pnpm check` and browser screenshots of the strip in both themes, including a case where both carve-outs are too narrow to bracket.
+
+The figures beside the net worth are now a sum that starts from cash: Cash − Owed − Committed = Free cash (Cash − Owed = Cash after debts with the switch off), with the signs drawn in and exact pence so it always adds up. It replaced a row that opened with Held, which includes investments and pensions and so read as a sum that did not add up. The sentence under the strip no longer repeats what is left; it names what is owed and committed, and says so when they come to more than the cash held.

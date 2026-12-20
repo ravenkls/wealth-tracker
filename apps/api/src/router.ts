@@ -237,7 +237,7 @@ export function createRouter(d: ApiDependencies) {
         ),
       save: protectedProcedure
         .meta({
-          mcp: "Choose which asset classes count towards the totals shown across the app. Send the full list: all three to count pensions, or cash and investments to leave pensions out. subtractCommitted, when sent, sets whether regular payments still due this month are taken off the cash shown on Accounts; leave it out to keep the current choice.",
+          mcp: "Choose which asset classes count towards the totals shown across the app. Send the full list: all three to count pensions, or cash and investments to leave pensions out. subtractCommitted, when sent, sets the Free cash only switch on Accounts: on, debts and the regular payments still due this month are taken off the cash and totals shown there rather than marked on the cash; leave it out to keep the current choice.",
         })
         .input(
           z.object({

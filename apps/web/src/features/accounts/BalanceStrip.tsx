@@ -328,47 +328,88 @@ function Payments({ committed }: { readonly committed: CommittedSpending }) {
 
 /**
  * Everything held as one bar, a slice per account, with what is owed hollowed out of the cash it
- * will be paid from and, when asked for, what is committed for the rest of the month beside it.
- * The lists underneath carry every exact figure, so the bar is decoration to a screen reader.
+ * will be paid from and what is committed for the rest of the month beside it. With `subtract`
+ * both are taken off instead: cash is drawn as the one slice that is left, and the totals and
+ * shares are of what remains. The lists underneath carry every exact figure, so the bar is
+ * decoration to a screen reader.
  */
 export function BalanceStrip({
   rows,
   includePensions,
   committed,
+  subtract,
   empty,
 }: {
   readonly rows: readonly BalanceRow[];
   readonly includePensions: boolean;
-  /** Regular payments still to leave this month, when they are being taken off cash. */
+  /** Regular payments still to leave this month, once they are known. */
   readonly committed?: CommittedSpending | null;
+  /** Take what is owed and committed off the cash, rather than marking it on the cash. */
+  readonly subtract?: boolean;
   readonly empty: string;
 }) {
   const figures = balanceComposition(rows, includePensions, committed?.total ?? 0);
   // Nothing left to pay is nothing to subtract, so the card reads as it does without the option.
   const spoken = committed && committed.total > 0 ? committed : null;
+  // Taking nothing off is the same picture as marking nothing.
+  const off = !!subtract && figures.owed + figures.committed > 0;
+  const freeCash = Math.max(figures.freeCash, 0);
+  // What the bar and every share of it add up to.
+  const total = off ? figures.freeHeld : figures.held;
   // Pensions keep their place on the bar when excluded, at no width, so the rest eases into the room.
-  const bar = balanceComposition(rows, true).groups.map((group) => ({
-    ...group,
-    grow: group.asset === "pensions" && !includePensions ? 0 : group.total,
-  }));
+  const bar = balanceComposition(rows, true).groups.map((group) => {
+    const reduced = off && group.asset === "cash";
+    return {
+      ...group,
+      // No one account pays a debt or a bill, so what is left of cash is a single slice.
+      rows: reduced
+        ? [{ id: "free-cash", name: "Free cash", value: freeCash, asset: group.asset }]
+        : group.rows,
+      grow: group.asset === "pensions" && !includePensions ? 0 : reduced ? freeCash : group.total,
+    };
+  });
   if (!rows.some((row) => row.value !== 0)) return <ChartEmpty>{empty}</ChartEmpty>;
   const { groups, debts } = figures;
   const group = (asset: BalanceAsset) => groups.find((item) => item.asset === asset);
   const cash = group("cash"),
     investments = group("investments"),
     pensions = group("pensions");
-  const section = (item: NonNullable<typeof cash>) => (
-    <Section
-      swatch={<Swatch color={colors[item.asset]} />}
-      title={labels[item.asset]}
-      {...(groups.length > 1 ? { share: percent(item.share) } : {})}
-      total={formatPounds(item.total)}
-    >
-      <Accounts rows={item.rows} />
-    </Section>
-  );
   // What cash comes to once everything carved out of it has gone.
   const left = spoken ? figures.freeCash : figures.cashAfterDebts;
+  const signed = (value: number, format: (pence: number) => string) =>
+    value < 0 ? `− ${format(-value)}` : format(value);
+  const section = (item: NonNullable<typeof cash>) => {
+    const reduced = off && item.asset === "cash";
+    const portion = total > 0 ? (reduced ? freeCash : item.total) / total : 0;
+    return (
+      <Section
+        swatch={<Swatch color={colors[item.asset]} />}
+        title={reduced ? (spoken ? "Free cash" : "Cash after debts") : labels[item.asset]}
+        {...(groups.length > 1 ? { share: percent(portion) } : {})}
+        total={reduced ? signed(left, formatPounds) : formatPounds(item.total)}
+      >
+        <Accounts rows={item.rows} />
+        {reduced && (
+          // The accounts above hold more than the heading says; these are what came off.
+          <Box component="ul" sx={{ ...list, mt: 1, pt: 1, borderTop: 1, borderColor: "divider" }}>
+            {[
+              { label: "Owed", value: figures.owed },
+              { label: "Committed", value: figures.committed },
+            ]
+              .filter((row) => row.value > 0)
+              .map((row) => (
+                <Box component="li" key={row.label} sx={{ ...line, color: "text.secondary" }}>
+                  <span>{row.label}</span>
+                  <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+                    − {chartMoney(row.value)}
+                  </Box>
+                </Box>
+              ))}
+          </Box>
+        )}
+      </Section>
+    );
+  };
   const share = (part: number) => `${(part / figures.cash) * 100}%`;
   const excluded = !includePensions && figures.hiddenPensions !== 0;
   const notes = [
@@ -391,6 +432,7 @@ export function BalanceStrip({
         <Box>
           <Typography color="text.secondary" sx={{ fontSize: 12 }}>
             {figures.owed > 0 ? "Net worth" : "Held"}
+            {off && spoken ? " after committed spending" : ""}
             {excluded ? ", excluding pensions" : ""}
           </Typography>
           <Typography
@@ -401,7 +443,7 @@ export function BalanceStrip({
               letterSpacing: "-.8px",
             }}
           >
-            {formatPounds(figures.net)}
+            {formatPounds(off ? figures.netAfterCommitted : figures.net)}
           </Typography>
         </Box>
         {(figures.owed > 0 || spoken) && (
@@ -422,13 +464,13 @@ export function BalanceStrip({
             <Term
               sign="="
               label={spoken ? "Free cash" : "Cash after debts"}
-              value={left < 0 ? `− ${chartMoney(-left)}` : chartMoney(left)}
+              value={signed(left, chartMoney)}
               {...(left < 0 ? { color: "error.main" } : spoken ? { color: "primary.main" } : {})}
             />
           </Box>
         )}
       </Box>
-      {figures.held > 0 && (
+      {total > 0 && (
         <Box aria-hidden sx={{ mt: 3 }}>
           <Box
             sx={{
@@ -457,7 +499,7 @@ export function BalanceStrip({
                   <Tooltip
                     key={row.id}
                     arrow
-                    title={`${row.name} · ${chartMoney(row.value)} · ${percent(row.value / figures.held)} of what you hold`}
+                    title={`${row.name} · ${chartMoney(row.value)} · ${percent(row.value / total)} of ${off ? "what is left" : "what you hold"}`}
                   >
                     <Box
                       sx={{
@@ -470,7 +512,7 @@ export function BalanceStrip({
                     />
                   </Tooltip>
                 ))}
-                {item.asset === "cash" && figures.committedCovered > 0 && (
+                {!off && item.asset === "cash" && figures.committedCovered > 0 && (
                   <Tooltip
                     arrow
                     title={`Committed · ${chartMoney(figures.committed)} · ${percent(figures.committedCovered / figures.cash)} of your cash`}
@@ -487,7 +529,7 @@ export function BalanceStrip({
                     />
                   </Tooltip>
                 )}
-                {item.asset === "cash" && figures.covered > 0 && (
+                {!off && item.asset === "cash" && figures.covered > 0 && (
                   <Tooltip
                     arrow
                     title={`Owed · ${chartMoney(figures.owed)} · ${percent(figures.covered / figures.cash)} of your cash`}
@@ -507,7 +549,7 @@ export function BalanceStrip({
               </Box>
             ))}
           </Box>
-          {figures.covered + figures.committedCovered > 0 && (
+          {!off && figures.covered + figures.committedCovered > 0 && (
             // The same widths again, so each bracket sits exactly under the cash it marks.
             <Box sx={{ display: "flex", gap: `${groupGap}px`, height: 7, mt: "6px" }}>
               {bar.map((item) => (
@@ -564,9 +606,11 @@ export function BalanceStrip({
             ? figures.cash > 0
               ? ` · ${chartMoney(-left)} more than the cash you hold`
               : " · with no cash held against it"
-            : spoken
-              ? ""
-              : " against your cash"}
+            : off
+              ? ", taken off your cash"
+              : spoken
+                ? ""
+                : " against your cash"}
         </Typography>
       )}
       {/* Newspaper columns: the sections pack into as many as fit, balanced in height. */}

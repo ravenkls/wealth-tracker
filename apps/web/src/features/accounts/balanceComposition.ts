@@ -21,6 +21,8 @@ const largestFirst = (a: BalanceRow, b: BalanceRow) => Math.abs(b.value) - Math.
  * measured against it: `covered` is the part of cash already spoken for and `shortfall` is any
  * debt beyond the cash there is. `committed` is spending still to leave, in pence, which comes
  * off the cash that debts leave: `committedCovered` is the part of it that cash can meet.
+ * `freeHeld` is what is held once both have been paid from cash, and `netAfterCommitted` the
+ * same after any debt that cash could not meet.
  */
 export function balanceComposition(
   rows: readonly BalanceRow[],
@@ -57,6 +59,8 @@ export function balanceComposition(
     committed,
     committedCovered: Math.min(committed, Math.max(cash - owed, 0)),
     freeCash: cash - owed - committed,
+    freeHeld: held - cash + Math.max(cash - owed - committed, 0),
+    netAfterCommitted: held - owed - committed,
     /** Pension balances left out because pensions are excluded app-wide. */
     hiddenPensions: includePensions
       ? 0

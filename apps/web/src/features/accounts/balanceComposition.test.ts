@@ -109,4 +109,19 @@ describe("committed spending", () => {
       freeCash: 100_000,
     });
   });
+
+  it("leaves what is held once debts and committed spending are paid from cash", () => {
+    const result = balanceComposition(rows, true, 40_000);
+    // Everything but cash is untouched, and cash is down to what is free.
+    expect(result.freeHeld).toBe(result.held - result.cash + 60_000);
+    expect(result.netAfterCommitted).toBe(result.net - 40_000);
+    expect(result.freeHeld).toBe(result.netAfterCommitted);
+  });
+
+  it("has no cash left to hold when more is owed and committed than there is", () => {
+    const result = balanceComposition(rows, true, 150_000);
+    expect(result.freeHeld).toBe(result.held - result.cash);
+    // The shortfall still counts against what everything comes to.
+    expect(result.netAfterCommitted).toBe(result.freeHeld - 50_000);
+  });
 });

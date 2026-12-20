@@ -12,11 +12,10 @@ import { hasTransactionFeed, type AppData } from "../../lib/data";
 import { useCommittedSetting, useCommittedSpending } from "./useCommittedSpending";
 export function AccountCharts({ data }: { readonly data: AppData }) {
   const pensions = usePensions();
-  // Committed spending is read from imported transactions, so it is only offered with a bank feed.
+  // Committed spending is read from imported transactions, so it is only known with a bank feed.
   const analysed = hasTransactionFeed(data);
   const setting = useCommittedSetting(data);
-  const subtract = analysed && setting.on;
-  const spending = useCommittedSpending(data, subtract);
+  const spending = useCommittedSpending(data, analysed);
   let missing = 0;
   const working: BalanceRow[] = data.accounts
     .filter((account) => !account.archived)
@@ -51,6 +50,9 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
     })),
   ];
   const recorded = working.filter((row) => row.asset === "investments");
+  // The switch has something to take off when there is a debt, or a feed to find bills in.
+  const reducible = analysed || balances.some((row) => row.value < 0);
+  const subtract = reducible && setting.on;
   return (
     // The balances bar reads better wide, so it takes the larger share beside the holdings.
     <Box
@@ -63,13 +65,15 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         title="Working balances"
         subtitle={
           subtract
-            ? "What you hold, owe and have committed, to scale"
-            : "What you hold and what you owe, to scale"
+            ? "What you hold once debts and committed spending are paid, to scale"
+            : analysed
+              ? "What you hold, owe and have committed, to scale"
+              : "What you hold and what you owe, to scale"
         }
         action={
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-            {analysed && (
-              <SwitchPill label="Subtract committed" checked={setting.on} onChange={setting.set} />
+            {reducible && (
+              <SwitchPill label="Free cash only" checked={setting.on} onChange={setting.set} />
             )}
             <PensionSwitch />
           </Box>
@@ -79,14 +83,15 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
           rows={balances}
           includePensions={pensions.include}
           committed={spending.committed}
+          subtract={subtract}
           empty="Enter account balances to compare them here."
         />
-        {subtract && !spending.committed?.total && (
+        {analysed && !spending.committed?.total && (
           <Typography color="text.secondary" sx={{ fontSize: 12, mt: 1 }}>
             {spending.loading
               ? "Working out what is committed this month…"
               : spending.failed
-                ? "Committed spending could not be loaded, so it has not been subtracted."
+                ? "Committed spending could not be loaded, so it is not counted here."
                 : "No regular payments are still due this month."}
           </Typography>
         )}
@@ -107,7 +112,7 @@ export function AccountCharts({ data }: { readonly data: AppData }) {
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       >
         <Alert severity="warning" onClose={setting.dismiss}>
-          Your committed spending setting couldn’t be saved, so it has been put back.
+          That setting couldn’t be saved, so it has been put back.
         </Alert>
       </Snackbar>
     </Box>

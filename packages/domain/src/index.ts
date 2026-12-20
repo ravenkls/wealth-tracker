@@ -36,6 +36,7 @@ export type {
   TablePreferences,
   BudgetLine,
   BudgetPlan,
+  BudgetRollover,
   ForecastAssumptions,
   Position,
   SavedInvestment,
@@ -53,17 +54,24 @@ export { calculateBudget, monthlyLine } from "./budget";
 export { netWorthAssets } from "./overview";
 export type { NetWorthAsset, OverviewSettings } from "./overview";
 export { includesPensions, pensionSetting, subtractsCommitted } from "./overview";
+export { trackBudget, monthPace, monthlyBudgets, liveBudgetAt } from "./budget-tracking";
 export {
-  trackBudget,
-  monthPace,
-  monthlyBudgets,
-  liveBudget,
-  liveBudgetAt,
-} from "./budget-tracking";
+  categoryBudgets,
+  budgetPosition,
+  everydayTotals,
+  monthWeeks,
+  withBudgetBehaviour,
+  withCarriedIn,
+} from "./category-budgets";
+export type {
+  BudgetBehaviour,
+  BudgetWeek,
+  CategoryBudget,
+  CategoryBudgets,
+  DatedSpend,
+} from "./category-budgets";
 export type {
   BudgetTracking,
-  LiveBudget,
-  LiveBudgetRow,
   LiveBudgetTotals,
   TrackedCategory,
   TrackingStatus,

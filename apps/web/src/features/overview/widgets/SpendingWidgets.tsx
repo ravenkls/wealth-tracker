@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Box, ButtonBase, Chip, Tooltip as Hint, Typography } from "@mui/material";
 import { Link } from "react-router";
 import {
@@ -11,10 +10,11 @@ import {
   YAxis,
 } from "recharts";
 import { liveBudgetAt } from "@wealth/domain";
-import type { BudgetTracking, LiveBudget } from "@wealth/domain";
+import type { BudgetTracking, LiveBudgetTotals } from "@wealth/domain";
 import { chartMoney, tooltipStyle } from "../../../components/charts/ChartFrame";
 import { colors } from "../../../components/charts/chartData";
 import { formatPounds } from "../../../lib/money";
+import { useNow } from "../../../lib/useNow";
 import { categoryColour } from "../../analysis/categoryColours";
 import { formatDate } from "../../analysis/highlights";
 import { change } from "../../analysis/ledgerModel";
@@ -146,14 +146,6 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
   );
 }
 
-function useNow(interval: number) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), interval);
-    return () => clearInterval(timer);
-  }, [interval]);
-  return now;
-}
 function monthBounds(value: string) {
   const [year, month] = value.split("-").map(Number);
   return {
@@ -162,12 +154,12 @@ function monthBounds(value: string) {
   };
 }
 
-// The live budget at a glance: what has accrued and not been spent.
+// The everyday budgets at a glance: what has accrued and not been spent.
 export function LeftToSpendWidget({
   live,
   month,
 }: {
-  readonly live: LiveBudget;
+  readonly live: LiveBudgetTotals;
   readonly month: string;
 }) {
   const now = useNow(60000);
@@ -186,7 +178,7 @@ export function LeftToSpendWidget({
       />
       <Caption sx={{ mt: 0.5, minHeight: 20 }}>
         {!over
-          ? "Budget accrued so far this month, less what you’ve spent"
+          ? "Everyday budgets accrued so far this month, less what you’ve spent"
           : resumesAt !== null && resumesAt < end
             ? `Back on pace ${new Date(resumesAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`
             : "Over until next month’s budget starts"}

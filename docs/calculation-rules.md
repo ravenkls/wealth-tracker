@@ -110,3 +110,19 @@ Each transaction category counts as **spending** (the default), **saving & inves
 - Excluding a single transaction or merchant by rule is separate and still removes it from everything.
 
 The role is stored per category, so changing it applies to the whole imported history at once. It does not affect net worth, recorded snapshots or the reading-based savings estimates, which never use categories.
+
+## Live budget
+
+The live budget is worked out per budget category, from the monthly expense lines of the budget and this month's spending transactions in the transaction categories linked to it. Annual lines take no part. Each budget category has one of three behaviours, saved on the budget:
+
+- **Resets** (the default). The month's budget is all there is: unspent money is not carried and an overspend is forgotten on the 1st.
+- **Rolls over**. The category is a pot. Its balance is what it carried in, plus this month's budget, less this month's spending. What it carried in is its opening amount plus, for every month from the month rollover started to last month, the budget less the spending. An overspend carries forward as well as an underspend. Past months use today's budget amount, because budget history is not kept; setting "carried in" restarts the pot from the current month with that amount.
+- **Fixed bill**. Shown as paid against its budget and left out of pacing and of money left to spend.
+
+Weeks are a way of looking at a month, not a separate budget. They run Monday to Sunday and are cut at the month's edges, so the first and last can be short. A week's share is the monthly budget times the week's days over the days in the month. This week's allowance is the budget accrued to the end of this week less what was spent before it, so an overspend in an earlier week comes off this week and an underspend is added. The monthly figure is always budget less spent.
+
+A resetting category is over when spending exceeds the allowance for the period shown, and otherwise ahead of pace when spending exceeds the allowance times the share of that period elapsed, counting today as elapsed. "Left to spend" is the sum over resetting categories of allowance less spending, where an overspent category counts negative. Pots and fixed bills are outside it.
+
+"Now" on a phone accrues each resetting budget evenly across the month to the second: available is budget times the elapsed share of the month, less spending, floored at zero. When nothing is available it gives the time at which accrual catches up with spending, or says the category is over until next month.
+
+Spending in a category linked to no budget, and uncategorised spending, is listed but counts against nothing. Overview's "Left to spend" uses the resetting categories only.

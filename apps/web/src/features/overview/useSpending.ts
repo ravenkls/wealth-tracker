@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { liveBudget, month, monthlyBudgets, trackBudget } from "@wealth/domain";
+import {
+  categoryBudgets,
+  everydayTotals,
+  month,
+  monthlyBudgets,
+  trackBudget,
+} from "@wealth/domain";
 import type { AppData } from "../../lib/data";
 import { errorMessage } from "../../lib/data";
 import { formatPounds } from "../../lib/money";
@@ -9,13 +15,14 @@ import {
   analysisWindow,
   buildAnalysis,
   fetchRange,
+  HISTORY,
+  spendingOf,
   unusualTransactions,
 } from "../analysis/ledgerModel";
 import { recurringPayments } from "../analysis/recurring";
 import { useLedger } from "../analysis/useLedger";
 
-// The same twelve-month window Analysis opens on, so every page shares one cached ledger.
-export const HISTORY = 12;
+export { HISTORY };
 
 // Everything the Overview shows about spending, derived from the imported transactions.
 export function useSpending(data: AppData, enabled: boolean) {
@@ -44,11 +51,18 @@ export function useSpending(data: AppData, enabled: boolean) {
     if (!model || !plan || !links || !monthlyBudgets(plan).size) return null;
     const spend = model.analysis.current.categories;
     const tracking = trackBudget({ plan, links, month: month(window.month), today, spend });
+    // Only the budgets that reset each month are paced; pots and fixed bills are not.
+    const everyday = categoryBudgets({
+      plan,
+      categories: links,
+      spending: spendingOf(ledger.entries),
+      today: window.asOf,
+    }).budgets.filter((row) => row.behaviour === "reset");
     return {
       tracking: tracking.tracked ? tracking : null,
-      live: liveBudget({ plan, categories: links, spend }),
+      live: everyday.length ? everydayTotals(everyday) : null,
     };
-  }, [model, plan, links, window.month, today]);
+  }, [model, plan, links, window.month, window.asOf, today, ledger.entries]);
   const error = ledger.query.error ?? categories.error;
   return {
     enabled,

@@ -1,3 +1,4 @@
+import type { DatedSpend } from "@wealth/domain";
 import type { api } from "../../lib/api";
 
 export type LedgerPage = Awaited<ReturnType<typeof api.analysis.ledger.query>>;
@@ -32,6 +33,15 @@ export const categoryKey = (entry: LedgerEntry) => entry.categoryId ?? UNCATEGOR
 // A ledger page cached before roles existed has none; those entries are spending.
 export const entryRole = (entry: LedgerEntry) => entry.countsAs ?? "spending";
 export const merchantKey = (name: string) => name.trim().toLowerCase();
+// The twelve-month window Analysis opens on, so every page shares one cached ledger.
+export const HISTORY = 12;
+// What budgets count as spent: money out in pounds, in spending categories.
+export const spendingOf = (entries: readonly LedgerEntry[]): DatedSpend[] =>
+  entries
+    .filter(
+      (entry) => entry.currency === "GBP" && entry.amount < 0 && entryRole(entry) === "spending",
+    )
+    .map((entry) => ({ date: entry.date, categoryId: entry.categoryId, amount: -entry.amount }));
 const emptyFlow = (): Flow => ({ moneyIn: 0, moneyOut: 0, count: 0 });
 function addFlow(flow: Flow, amount: number) {
   flow.count++;

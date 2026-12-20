@@ -36,11 +36,19 @@ export interface ForecastAssumptions {
   annualGrowth: number;
   annualVolatility: number;
 }
+// A budget category whose unspent money carries forward. `opening` is what it carried into
+// `since`, the first month whose budget and spending count towards the pot.
+export interface BudgetRollover {
+  category: string;
+  since: Month;
+  opening: Pence;
+}
 export interface BudgetPlan {
   forecastAssumptions?: ForecastAssumptions;
   emergencyAccountIds?: string[];
+  // Budget categories that are fixed bills: checked off, never paced.
   liveBudgetExclusions?: string[];
-  liveBudgetExcludedCategoryIds?: string[];
+  liveBudgetRollovers?: BudgetRollover[];
   salary: Pence;
   payFrequency: PayFrequency;
   sideIncome: Pence;

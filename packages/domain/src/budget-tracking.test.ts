@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { liveBudget, liveBudgetAt, monthPace, trackBudget } from "./budget-tracking";
+import { liveBudgetAt, monthPace, trackBudget } from "./budget-tracking";
 import { pence } from "./money";
 import { month } from "./month";
 import type { BudgetPlan } from "./models";
@@ -84,33 +84,6 @@ it("marks overspending and has no score without links", () => {
     }).score,
   ).toBeNull();
 });
-it("totals the live budget without excluded budget or unlinked categories", () => {
-  const result = liveBudget({
-    plan: { ...plan, liveBudgetExclusions: ["transport"], liveBudgetExcludedCategoryIds: ["debt"] },
-    categories: [
-      { id: "groceries", name: "Groceries", budgetCategory: "Food" },
-      { id: "trains", name: "Trains", budgetCategory: "TRANSPORT" },
-      { id: "debt", name: "Debt", budgetCategory: null },
-      { id: "fun", name: "Fun", budgetCategory: "Removed" },
-    ],
-    spend: new Map([
-      ["groceries", 12000],
-      ["trains", 9000],
-      ["debt", 20000],
-      ["fun", 700],
-      ["uncategorised", 500],
-    ]),
-  });
-  expect(result).toMatchObject({ budget: 45000, spent: 13200, other: 500 });
-  expect(result.budgetRows.find((row) => row.id === "Transport")).toMatchObject({
-    spent: 9000,
-    counted: false,
-  });
-  expect(result.spendingRows.map((row) => [row.id, row.spent, row.counted])).toEqual([
-    ["debt", 20000, false],
-    ["fun", 700, true],
-  ]);
-});
 it("leaves saving and ignored categories out of budgets, even when linked", () => {
   const categories = [
     { id: "groceries", name: "Groceries", budgetCategory: "Food" },
@@ -136,9 +109,6 @@ it("leaves saving and ignored categories out of budgets, even when linked", () =
     spent: 12000,
   });
   expect(tracking.unbudgeted).toBe(700);
-  const live = liveBudget({ plan, categories, spend });
-  expect(live).toMatchObject({ spent: 12700, other: 0 });
-  expect(live.spendingRows.map((row) => row.id)).toEqual(["fun"]);
 });
 it("accrues the live budget and resumes once a deficit is caught up or the month ends", () => {
   const totals = { budget: pence(1000), spent: pence(300) };

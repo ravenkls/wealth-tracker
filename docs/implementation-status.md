@@ -125,3 +125,11 @@ The figures beside the net worth are now a sum that starts from cash: Cash − O
 ## Monzo transaction import
 
 Analysis no longer needs Endute: a ready Monzo connection imports its current accounts' transactions into the same store, at most every 15 minutes on the existing schedule and at once on Refresh. A transaction that Endute already imported is recognised by Monzo's own transaction ID and kept as one row, with its category and exclusion; only a changed amount is carried over. The first import covers the last 89 days, which is all Monzo serves after sign-in. Flex transactions, webhooks and a full-history backfill at sign-in are not implemented. Tested against DynamoDB Local with a mocked Monzo; not yet run against the live Monzo API. See [Monzo integration](monzo-integration.md#transactions).
+
+## Live budget by category
+
+Live budget no longer shows one figure for the month. Every budget category has its own row, shown by week or by month (a display choice; the monthly budget underneath is unchanged), and each can be set to reset, roll over or be treated as a fixed bill from its own row. Rolling categories become pots that carry unspent money and overspends forward, with an editable carried-in amount. A row opens to show the sum behind its figure. On a phone the page adds a "Now" view that accrues each everyday budget by the second, and a category opens as a bottom sheet. The behaviours are stored on the budget as `liveBudgetExclusions` (fixed bills, as before) and `liveBudgetRollovers`; `liveBudgetExcludedCategoryIds` is no longer used and is dropped on the next budget save. See [calculation rules](calculation-rules.md#live-budget).
+
+Overview's "Left to spend" now paces the resetting categories only, so spending in a category with no budget, uncategorised spending, pots and fixed bills no longer count against it.
+
+Verified with `pnpm check` and browser screenshots against mocked API responses at desktop and phone widths in both themes, including changing a category to roll over and setting its carried-in amount. Not checked against a live account or DynamoDB. A pot whose rollover started more than 24 months ago is only totalled over the loaded range, and the page says so.

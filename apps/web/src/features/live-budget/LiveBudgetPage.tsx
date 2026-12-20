@@ -1,65 +1,99 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import {
   Alert,
   Box,
   Button,
-  LinearProgress,
   Paper,
   Skeleton,
   Stack,
-  Switch,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import {
-  formatGbp,
-  liveBudget,
-  liveBudgetAt,
+  categoryBudgets,
+  month,
   monthlyBudgets,
-  pence,
+  withBudgetBehaviour,
+  withCarriedIn,
   type BudgetPlan,
-  type LiveBudget,
-  type LiveBudgetRow,
-  type LiveBudgetTotals,
+  type CategoryBudget,
+  type CategoryBudgets,
 } from "@wealth/domain";
 import { PageHeading } from "../../components/PageHeading";
 import { api } from "../../lib/api";
 import { errorMessage, useRefresh, type AppData } from "../../lib/data";
+import { formatPounds } from "../../lib/money";
+import { useNow } from "../../lib/useNow";
 import { useCategories } from "../analysis/CategoriesPanel";
-import { categoryKey, monthRange } from "../analysis/ledgerModel";
+import { spendingOf } from "../analysis/ledgerModel";
 import { useLedger } from "../analysis/useLedger";
-
-const currentMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
-function monthBounds(value: string) {
-  const [year, month] = value.split("-").map(Number);
-  return {
-    start: new Date(year!, month! - 1, 1).getTime(),
-    end: new Date(year!, month!, 1).getTime(),
-  };
-}
+import { BudgetList, type RowActions } from "./BudgetList";
+import { ledgerRange, type Lens } from "./liveBudgetModel";
+import { LensControl } from "./parts";
+import { PhoneBudget } from "./PhoneBudget";
 
 export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const plan = data.budget?.plan ?? null;
-  const [month, setMonth] = useState(currentMonth);
-  const ledger = useLedger(monthRange(month));
+  // Checked every minute so the page moves on when the day, week or month does.
+  const today = new Date(useNow(60000)).toLocaleDateString("en-CA");
+  const range = useMemo(() => ledgerRange(today, plan), [today, plan]);
+  const ledger = useLedger(range);
   const categories = useCategories();
-  const spend = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const entry of ledger.entries)
-      if (entry.currency === "GBP" && entry.amount < 0)
-        totals.set(categoryKey(entry), (totals.get(categoryKey(entry)) ?? 0) - entry.amount);
-    return totals;
-  }, [ledger.entries]);
+  const phone = useMediaQuery(useTheme().breakpoints.down("sm"));
+  const [chosen, setChosen] = useState<Lens | null>(null);
+  // "Now" belongs to the phone; a wider window falls back to the week.
+  const lens: Lens = chosen && (phone || chosen !== "now") ? chosen : phone ? "now" : "week";
+  const links = categories.data?.categories;
+  const all = useMemo(
+    () =>
+      plan && ledger.ready && links
+        ? categoryBudgets({
+            plan,
+            categories: links,
+            spending: spendingOf(ledger.entries),
+            today,
+          })
+        : null,
+    [plan, ledger.ready, ledger.entries, links, today],
+  );
+  const refresh = useRefresh();
+  const save = useMutation({
+    mutationFn: (settings: Pick<BudgetPlan, "liveBudgetExclusions" | "liveBudgetRollovers">) =>
+      api.budget.save.mutate({
+        plan: { ...plan!, ...settings },
+        expectedVersion: data.budget!.version,
+      }),
+    onSuccess: () => refresh(),
+  });
+  const actions = (row: CategoryBudget): RowActions => ({
+    saving: save.isPending,
+    incompleteBefore: () =>
+      row.since && row.since < range.from.slice(0, 7) ? range.from.slice(0, 7) : null,
+    onBehaviour: (behaviour) =>
+      save.mutate(withBudgetBehaviour(plan!, row.name, behaviour, month(today.slice(0, 7)))),
+    onCarriedIn: (carried) =>
+      save.mutate(withCarriedIn(plan!, row.name, carried, month(today.slice(0, 7)))),
+  });
   const budgeted = !!plan && monthlyBudgets(plan).size > 0;
-  const live =
-    plan && ledger.ready && categories.data
-      ? liveBudget({ plan, categories: categories.data.categories, spend })
-      : null;
   const error = ledger.query.error ?? categories.error;
   return (
     <>
-      <PageHeading title="Live budget" />
+      <PageHeading title="Live budget">
+        {phone ? (
+          <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+            {new Date(`${today}T12:00:00`).toLocaleDateString("en-GB", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+            })}
+          </Typography>
+        ) : (
+          budgeted && <LensControl value={lens} options={["week", "month"]} onChange={setChosen} />
+        )}
+      </PageHeading>
       {!budgeted ? (
         <Alert
           severity="info"
@@ -69,252 +103,86 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
             </Button>
           }
         >
-          Give your budget’s monthly expenses categories to see what you can spend right now.
+          Give your budget’s monthly expenses categories to see what is left in each one.
         </Alert>
+      ) : error ? (
+        <Alert severity="error">{errorMessage(error)}</Alert>
+      ) : !all ? (
+        <Skeleton variant="rounded" height={320} />
       ) : (
-        <Stack sx={{ gap: 3 }}>
-          {error ? (
-            <Alert severity="error">{errorMessage(error)}</Alert>
-          ) : live ? (
-            <>
-              <LiveCounter
-                key={month}
-                totals={live}
-                month={month}
-                onMonthEnd={() => setMonth(currentMonth())}
-              />
-              <Exclusions data={data} plan={plan!} live={live} />
-            </>
-          ) : (
-            <Skeleton variant="rounded" height={260} />
+        <Stack sx={{ gap: { xs: 0, sm: 2.5 } }}>
+          {save.error && (
+            <Alert severity="error" sx={{ mb: { xs: 2, sm: 0 } }}>
+              {errorMessage(save.error)}
+            </Alert>
           )}
+          {phone ? (
+            <PhoneBudget all={all} lens={lens} onLens={setChosen} actions={actions} />
+          ) : (
+            <BudgetList all={all} period={lens === "now" ? "week" : lens} actions={actions} />
+          )}
+          <Unbudgeted all={all} />
         </Stack>
       )}
     </>
   );
 }
 
-// Show enough decimals that the last digit moves every frame.
-function decimalsFor(totals: LiveBudgetTotals, start: number, end: number) {
-  const poundsPerFrame = (totals.budget / 100 / (end - start)) * 16;
-  return poundsPerFrame > 0 ? Math.min(8, Math.max(2, Math.ceil(-Math.log10(poundsPerFrame)))) : 2;
-}
-function countdown(milliseconds: number) {
-  const seconds = Math.max(0, milliseconds) / 1000;
-  const pad = (value: number) => String(Math.floor(value)).padStart(2, "0");
-  return `${Math.floor(seconds / 86400)}d ${pad((seconds / 3600) % 24)}h ${pad((seconds / 60) % 60)}m ${(seconds % 60).toFixed(3).padStart(6, "0")}s`;
-}
-
-function LiveCounter({
-  totals,
-  month,
-  onMonthEnd,
-}: {
-  readonly totals: LiveBudgetTotals;
-  readonly month: string;
-  readonly onMonthEnd: () => void;
-}) {
-  const { start, end } = monthBounds(month);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    let frame = requestAnimationFrame(function tick() {
-      setNow(Date.now());
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const ended = now >= end;
-  useEffect(() => {
-    if (ended) onMonthEnd();
-  }, [ended, onMonthEnd]);
-  const { available, resumesAt } = liveBudgetAt(totals, start, end, Math.min(now, end));
-  const decimals = decimalsFor(totals, start, end);
-  const [whole, fraction] = (Math.max(0, available) / 100)
-    .toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-    .split(".");
-  const perDay = pence(Math.round((totals.budget / (end - start)) * 86400000));
+// Spending no monthly budget line covers, so it is not left out of sight.
+function Unbudgeted({ all }: { readonly all: CategoryBudgets }) {
+  const rows = [
+    ...all.unbudgeted.filter((row) => row.spent > 0),
+    ...(all.uncategorised > 0
+      ? [{ id: "uncategorised", name: "Uncategorised", spent: all.uncategorised }]
+      : []),
+  ];
+  if (!rows.length) return null;
   return (
     <Paper
       variant="outlined"
       component="section"
-      aria-label="Available to spend"
-      sx={{ p: { xs: 3, sm: 5 } }}
+      aria-label="No budget yet"
+      sx={{ px: { xs: 2, sm: 3 }, pt: 2.5, pb: 1, mt: { xs: 4, sm: 0 } }}
     >
-      <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-        Available to spend now
-      </Typography>
-      <Typography
-        role="timer"
-        aria-label={formatGbp(pence(Math.max(0, Math.floor(available))))}
+      <Box
         sx={{
-          fontSize: { xs: 40, sm: 64 },
-          fontWeight: 600,
-          letterSpacing: "-1.5px",
-          fontVariantNumeric: "tabular-nums",
-          color: resumesAt === null ? "text.primary" : "text.secondary",
-          overflowWrap: "anywhere",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: "4px 16px",
+          pb: 1.5,
         }}
       >
-        £{whole}.{fraction!.slice(0, 2)}
-        <Box component="span" sx={{ opacity: 0.4, fontSize: "0.55em", letterSpacing: 0 }}>
-          {fraction!.slice(2)}
-        </Box>
-      </Typography>
-      {resumesAt !== null && (
-        <Box sx={{ mt: 2 }}>
-          <Typography
-            role="timer"
-            sx={{
-              fontSize: { xs: 22, sm: 28 },
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-            }}
-            color="error"
-          >
-            {countdown(resumesAt - now)}
-          </Typography>
-          <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-            {resumesAt === end
-              ? "until next month’s budget starts"
-              : `until you can spend again · ${formatGbp(pence(Math.ceil(-available)))} over pace`}
-          </Typography>
-        </Box>
-      )}
-      <LinearProgress
-        variant="determinate"
-        aria-label="Spent this month against budget"
-        value={totals.budget > 0 ? Math.min(100, (totals.spent / totals.budget) * 100) : 100}
-        color={totals.spent > totals.budget ? "error" : "primary"}
-        sx={{ mt: 3, maxWidth: 520 }}
-      />
-      <Typography color="text.secondary" sx={{ fontSize: 13, mt: 1.5 }}>
-        {formatGbp(totals.spent)} spent of {formatGbp(totals.budget)} this month · accruing{" "}
-        {formatGbp(perDay)} a day
-      </Typography>
-    </Paper>
-  );
-}
-
-function Exclusions({
-  data,
-  plan,
-  live,
-}: {
-  readonly data: AppData;
-  readonly plan: BudgetPlan;
-  readonly live: LiveBudget;
-}) {
-  const refresh = useRefresh();
-  const save = useMutation({
-    mutationFn: (
-      patch: Pick<BudgetPlan, "liveBudgetExclusions" | "liveBudgetExcludedCategoryIds">,
-    ) =>
-      api.budget.save.mutate({
-        plan: { ...plan, ...patch },
-        expectedVersion: data.budget!.version,
-      }),
-    onSuccess: () => refresh(),
-  });
-  const excludedAfter = (rows: readonly LiveBudgetRow[], toggled: string) =>
-    rows.filter((row) => row.counted === (row.id === toggled)).map((row) => row.id);
-  const list = (rows: readonly LiveBudgetRow[], onToggle: (id: string) => void) => (
-    <Box
-      component="ul"
-      sx={{
-        listStyle: "none",
-        m: 0,
-        p: 0,
-        display: "grid",
-        gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "repeat(2, minmax(0,1fr))" },
-        columnGap: 4,
-      }}
-    >
+        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+          No budget yet
+        </Typography>
+        <Typography
+          component={Link}
+          to="/budget"
+          sx={{ fontSize: 13, fontWeight: 600, color: "primary.main", textDecoration: "none" }}
+        >
+          Give these a budget
+        </Typography>
+      </Box>
       {rows.map((row) => (
         <Box
-          component="li"
           key={row.id}
           sx={{
             display: "flex",
-            alignItems: "center",
-            gap: 1.5,
-            py: 1.25,
+            justifyContent: "space-between",
+            gap: 2,
+            py: 1.4,
             borderTop: 1,
             borderColor: "divider",
           }}
         >
-          <Box sx={{ flex: 1, minWidth: 0, opacity: row.counted ? 1 : 0.55 }}>
-            <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
-              <Typography noWrap sx={{ fontSize: 14.5, fontWeight: 550 }}>
-                {row.name}
-              </Typography>
-              <Typography sx={{ fontSize: 13.5, whiteSpace: "nowrap" }}>
-                {formatGbp(row.spent)}
-                {row.budget !== null && (
-                  <Box component="span" sx={{ color: "text.secondary" }}>
-                    {" "}
-                    of {formatGbp(row.budget)}
-                  </Box>
-                )}
-              </Typography>
-            </Box>
-            {row.budget !== null && (
-              <LinearProgress
-                variant="determinate"
-                aria-label={`${row.name} spent against budget`}
-                value={row.budget > 0 ? Math.min(100, (row.spent / row.budget) * 100) : 100}
-                color={row.spent > row.budget ? "error" : "primary"}
-                sx={{ mt: 1, height: 5 }}
-              />
-            )}
-          </Box>
-          <Switch
-            checked={row.counted}
-            disabled={save.isPending}
-            onChange={() => onToggle(row.id)}
-            slotProps={{ input: { "aria-label": `Count ${row.name}` } }}
-          />
+          <Typography noWrap>{row.name}</Typography>
+          <Typography color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+            {formatPounds(row.spent)} spent this month
+          </Typography>
         </Box>
       ))}
-    </Box>
-  );
-  return (
-    <Paper
-      variant="outlined"
-      component="section"
-      aria-label="Counted categories"
-      sx={{ p: { xs: 2, sm: 2.5 } }}
-    >
-      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
-        Counted categories
-      </Typography>
-      <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5, mb: 2 }}>
-        Exclude fixed costs like bills. An excluded budget category drops its budget and the
-        spending in categories linked to it.
-      </Typography>
-      {list(live.budgetRows, (id) =>
-        save.mutate({ liveBudgetExclusions: excludedAfter(live.budgetRows, id) }),
-      )}
-      {!!live.spendingRows.length && (
-        <>
-          <Typography sx={{ fontSize: 13, fontWeight: 600, mt: 3 }}>Outside your budget</Typography>
-          <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5, mb: 1.5 }}>
-            Spending in categories not linked to a budget category, such as debt repayments.
-          </Typography>
-          {list(live.spendingRows, (id) =>
-            save.mutate({ liveBudgetExcludedCategoryIds: excludedAfter(live.spendingRows, id) }),
-          )}
-        </>
-      )}
-      {live.other > 0 && (
-        <Typography color="text.secondary" sx={{ fontSize: 12, mt: 2 }}>
-          Plus {formatGbp(live.other)} uncategorised spending, which always counts.
-        </Typography>
-      )}
-      {save.error && (
-        <Alert severity="error" sx={{ mt: 2 }}>
-          {errorMessage(save.error)}
-        </Alert>
-      )}
     </Paper>
   );
 }

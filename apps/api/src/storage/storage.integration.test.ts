@@ -1891,9 +1891,9 @@ it("stops transaction access and scheduled imports on disconnect, without deleti
   expect((await store.transactions.jobs()).owners).toContain(f.owner);
   await f.service.disconnect(f.owner, "endute", f.bank.version);
   expect((await store.transactions.jobs()).owners).not.toContain(f.owner);
-  await expect(f.transactions.status(f.owner)).rejects.toThrow("Connect Endute");
-  await expect(f.transactions.list(f.owner)).rejects.toThrow("Connect Endute");
-  await expect(f.transactions.sync(f.owner)).rejects.toThrow("Connect Endute");
+  await expect(f.transactions.status(f.owner)).rejects.toThrow("Connect Monzo or Endute");
+  await expect(f.transactions.list(f.owner)).rejects.toThrow("Connect Monzo or Endute");
+  await expect(f.transactions.sync(f.owner)).rejects.toThrow("Connect Monzo or Endute");
   expect(await f.transactions.sync(f.owner, true)).toBeNull();
   expect((await store.transactions.list(f.owner)).rows).toHaveLength(1);
 });
@@ -2161,7 +2161,7 @@ it("queries the selected month across pages without leaking adjacent dates or an
   const excluded = enduteTransaction(1, "2026-09-01");
   const exclusion = { accountId: "bank", transactionId: excluded.id, excluded: true };
   await expect(f.transactions.exclude("another-owner", exclusion)).rejects.toThrow(
-    "Connect Endute",
+    "Connect Monzo or Endute",
   );
   await expect(
     store.transactions.exclude("another-owner", `bank#${excluded.id}`, true),
@@ -2183,7 +2183,7 @@ it("queries the selected month across pages without leaking adjacent dates or an
   );
   expect(changed).toMatchObject({ description: "Changed", excluded: true });
   expect(ledger.entries[0]).toMatchObject({ categoryId: null, category: null });
-  await expect(service.ledger("another-owner", range)).rejects.toThrow("Connect Endute");
+  await expect(service.ledger("another-owner", range)).rejects.toThrow("Connect Monzo or Endute");
 
   const groceries = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -2259,7 +2259,7 @@ it("queries the selected month across pages without leaking adjacent dates or an
     customCategory: null,
     categorisationStatus: "pending",
   });
-  await expect(service.rules("another-owner")).rejects.toThrow("Connect Endute");
+  await expect(service.rules("another-owner")).rejects.toThrow("Connect Monzo or Endute");
 
   // What a category counts as travels with its transactions and survives saves that omit it.
   await service.saveRule(f.owner, {
@@ -2289,4 +2289,273 @@ it("queries the selected month across pages without leaking adjacent dates or an
     expectedVersion: await version(),
   });
   expect((await store.categorisation.config(f.owner)).categories).toEqual([groceries]);
+});
+
+function monzoTransaction(
+  id: string,
+  patch: Partial<import("../integrations/monzo").MonzoTransaction> = {},
+): import("../integrations/monzo").MonzoTransaction {
+  return {
+    id,
+    created: "2026-09-27T23:30:00.000Z",
+    settled: null,
+    amount: -510,
+    currency: "GBP",
+    description: "ALDI STORES   LONDON  GBR",
+    merchantName: "Aldi",
+    counterpartyName: null,
+    category: "groceries",
+    scheme: "mastercard",
+    potId: null,
+    declined: false,
+    ...patch,
+  };
+}
+async function monzoAnalysisFixture(endute?: Awaited<ReturnType<typeof enduteFixture>>) {
+  const f = await monzoFixture(endute?.owner);
+  const { EnduteTransactionsService } = await import("../application/endute-transactions");
+  const { MonzoTransactionImporter } = await import("../application/monzo-transactions");
+  const { vi } = await import("vitest");
+  const bankId = await f.service.complete(f.owner, "session", f.state, "code");
+  await f.service.refresh(f.owner, bankId);
+  let time = new Date("2026-09-28T12:00:00Z");
+  const setTime = (stamp: string) => {
+    time = new Date(stamp);
+    f.setTime(stamp);
+  };
+  const monzoProvider = {
+    transactions: vi.fn<import("../integrations/monzo").MonzoTransactionProvider["transactions"]>(
+      async () => ({ results: [monzoTransaction("tx_A")], next: null }),
+    ),
+  };
+  const enduteProvider = {
+    accounts: vi.fn<import("../integrations/endute").EnduteTransactionProvider["accounts"]>(
+      async () => [{ id: "endute-account", name: "Current Account", institution: "Monzo" }],
+    ),
+    transactions: vi.fn<import("../integrations/endute").EnduteTransactionProvider["transactions"]>(
+      async () => ({ results: [], next: null }),
+    ),
+  };
+  const transactions = new EnduteTransactionsService(
+    store,
+    enduteProvider,
+    // The Endute key is read with the cipher it was stored under.
+    endute?.cipher ?? f.cipher,
+    () => time,
+    new MonzoTransactionImporter(store, monzoProvider, f.service, () => time),
+  );
+  return { ...f, bankId, monzoProvider, enduteProvider, transactions, setTime };
+}
+
+it("imports Monzo transactions with no Endute connection and re-reads only a recent window", async () => {
+  const f = await monzoAnalysisFixture();
+  f.monzoProvider.transactions.mockResolvedValue({
+    results: [
+      monzoTransaction("tx_A"),
+      monzoTransaction("tx_Pot", { amount: -10000, merchantName: null, potId: "pot" }),
+      monzoTransaction("tx_Declined", { declined: true }),
+      monzoTransaction("tx_CardCheck", { amount: 0 }),
+    ],
+    next: null,
+  });
+  expect(await f.transactions.sync(f.owner)).toMatchObject({
+    error: null,
+    backfilling: false,
+    accounts: 1,
+  });
+  // Monzo serves only the last 90 days once sign-in is five minutes old.
+  expect(f.monzoProvider.transactions.mock.calls[0]?.slice(0, 3)).toEqual([
+    "access",
+    "acc",
+    "2026-07-01T12:00:00.000Z",
+  ]);
+  const rows = (await f.transactions.list(f.owner)).rows;
+  expect(rows.map((row) => row.id).sort()).toEqual(["tx_A", "tx_Pot"]);
+  // 23:30 UTC in September is already the next day in London.
+  expect(rows.find((row) => row.id === "tx_A")).toMatchObject({
+    accountId: "acc",
+    accountName: "Personal",
+    institution: "Monzo",
+    booking_date: "2026-09-28",
+    amount: "-5.10",
+    description: "Aldi",
+    upstream_transaction_id: "tx_A",
+  });
+  expect(rows.find((row) => row.id === "tx_Pot")).toMatchObject({
+    amount: "-100.00",
+    description: "Savings",
+  });
+  await f.transactions.exclude(f.owner, {
+    accountId: "acc",
+    transactionId: "tx_A",
+    excluded: true,
+  });
+  // A scheduled run inside the polling interval leaves Monzo alone.
+  f.setTime("2026-09-28T12:05:00Z");
+  await f.transactions.sync(f.owner, true);
+  expect(f.monzoProvider.transactions).toHaveBeenCalledTimes(1);
+  // A held payment that settles for another sum, or is released, updates its row in place.
+  f.monzoProvider.transactions.mockResolvedValue({
+    results: [
+      monzoTransaction("tx_A", { amount: -600, settled: "2026-09-29T10:00:00Z" }),
+      monzoTransaction("tx_Pot", { amount: 0, merchantName: null, potId: "pot" }),
+    ],
+    next: null,
+  });
+  f.setTime("2026-09-28T12:20:00Z");
+  await f.transactions.sync(f.owner, true);
+  expect(f.monzoProvider.transactions.mock.calls.at(-1)?.[2]).toBe("2026-09-14T12:00:00.000Z");
+  const updated = (await f.transactions.list(f.owner)).rows;
+  expect(updated.find((row) => row.id === "tx_A")).toMatchObject({
+    amount: "-6.00",
+    value_date: "2026-09-29",
+  });
+  expect(updated.find((row) => row.id === "tx_Pot")?.amount).toBe("0.00");
+  expect(
+    (await store.transactions.identities(f.owner, ["acc#tx_A"])).get("acc#tx_A"),
+  ).toMatchObject({ excluded: true });
+  // Reading transactions does not touch the connection while its token has time left.
+  const before = (await store.banks.get(f.owner, f.bankId))!.version;
+  f.setTime("2026-09-28T12:40:00Z");
+  await f.transactions.sync(f.owner);
+  expect((await store.banks.get(f.owner, f.bankId))!.version).toBe(before);
+  expect(f.provider.refresh).not.toHaveBeenCalled();
+  // Within ten minutes of expiry the one-use refresh grant is spent under the balance lease.
+  f.setTime("2026-09-28T17:55:00Z");
+  await f.transactions.sync(f.owner);
+  expect(f.provider.refresh).toHaveBeenCalledTimes(1);
+  expect(f.monzoProvider.transactions.mock.calls.at(-1)?.[0]).toBe("rotated-access");
+  expect((await store.banks.get(f.owner, f.bankId))?.data).toMatchObject({
+    status: "ready",
+    leaseUntil: 0,
+    refreshInFlight: false,
+  });
+});
+
+it("pages through a long Monzo history across runs", async () => {
+  const f = await monzoAnalysisFixture();
+  f.monzoProvider.transactions.mockImplementation(async (_token, _account, since) => {
+    const index = since.startsWith("tx_") ? Number(since.slice(3)) + 1 : 1;
+    return { results: [monzoTransaction(`tx_${index}`)], next: index < 9 ? `tx_${index}` : null };
+  });
+  expect(await f.transactions.sync(f.owner)).toMatchObject({ backfilling: true, error: null });
+  expect(f.monzoProvider.transactions).toHaveBeenCalledTimes(6);
+  expect((await store.transactions.state(f.owner)).monzo?.accounts.acc?.next).toBe("tx_6");
+  // A scheduled run carries on at once, whatever the polling interval.
+  f.setTime("2026-09-28T12:01:00Z");
+  expect(await f.transactions.sync(f.owner, true)).toMatchObject({ backfilling: false });
+  expect((await store.transactions.list(f.owner, undefined, 100)).rows).toHaveLength(9);
+  expect((await store.transactions.state(f.owner)).monzo).toMatchObject({
+    polledAt: "2026-09-28T12:01:00.000Z",
+    accounts: { acc: { backfillDone: true, lastCompletedAt: "2026-09-28T12:00:00.000Z" } },
+  });
+});
+
+it("stores a transaction once when Monzo and Endute both report it", async () => {
+  const endute = await enduteFixture();
+  const f = await monzoAnalysisFixture(endute);
+  const fromEndute = (index: number, upstream: string) => ({
+    ...enduteTransaction(index),
+    upstream_transaction_id: upstream,
+  });
+  f.enduteProvider.transactions.mockResolvedValue({
+    results: [fromEndute(1, "tx_A"), fromEndute(2, "tx_B")],
+    next: null,
+  });
+  // Rows from before aliases were kept have none: import with no Monzo feed, then drop them.
+  const { EnduteTransactionsService } = await import("../application/endute-transactions");
+  await new EnduteTransactionsService(
+    store,
+    f.enduteProvider,
+    endute.cipher,
+    () => new Date("2026-09-28T11:00:00Z"),
+  ).sync(f.owner);
+  const { DeleteCommand } = await import("@aws-sdk/lib-dynamodb");
+  for (const alias of ["tx_a", "tx_b"])
+    await client.send(
+      new DeleteCommand({
+        TableName: table,
+        Key: { pk: `$wealth#owner_${f.owner}`, sk: `$transactionalias_1#alias_${alias}` },
+      }),
+    );
+  expect(await store.transactions.aliases(f.owner, ["tx_A", "tx_B"])).toEqual(new Map());
+  const kept = `endute-account#${enduteTransaction(2).id}`;
+  await f.transactions.exclude(f.owner, {
+    accountId: "endute-account",
+    transactionId: enduteTransaction(2).id,
+    excluded: true,
+  });
+  f.monzoProvider.transactions.mockResolvedValue({
+    results: [
+      monzoTransaction("tx_A", { amount: -1280 }),
+      // Settled for a different sum than Endute last saw.
+      monzoTransaction("tx_B", { amount: -1500 }),
+      monzoTransaction("tx_C"),
+    ],
+    next: null,
+  });
+  expect((await f.transactions.sync(f.owner))?.error).toBeNull();
+  const keys = async () =>
+    (await store.transactions.list(f.owner, undefined, 100)).rows
+      .map((row) => `${row.accountId}#${row.id}`)
+      .sort();
+  const expected = [`endute-account#${enduteTransaction(1).id}`, kept, "acc#tx_C"].sort();
+  expect(await keys()).toEqual(expected);
+  expect((await store.transactions.state(f.owner)).aliases).toEqual({ cursor: null, done: true });
+  const rows = (await store.transactions.list(f.owner, undefined, 100)).rows;
+  expect(rows.find((row) => row.upstream_transaction_id === "tx_A")?.amount).toBe("-12.80");
+  expect(rows.find((row) => row.upstream_transaction_id === "tx_B")).toMatchObject({
+    accountId: "endute-account",
+    amount: "-15.00",
+    description: "Transaction 2",
+  });
+  expect((await store.transactions.identities(f.owner, [kept])).get(kept)?.excluded).toBe(true);
+  // The other way round: Endute later reports a transaction Monzo stored first.
+  f.enduteProvider.transactions.mockResolvedValue({
+    results: [fromEndute(1, "tx_A"), fromEndute(2, "tx_B"), fromEndute(3, "tx_C")],
+    next: null,
+  });
+  f.setTime("2026-09-28T12:30:00Z");
+  expect((await f.transactions.sync(f.owner))?.error).toBeNull();
+  expect(await keys()).toEqual(expected);
+  // Monzo is read after Endute, so the bank's own figure for tx_B is the one left standing.
+  expect(
+    (await store.transactions.list(f.owner, undefined, 100)).rows.find(
+      (row) => row.upstream_transaction_id === "tx_B",
+    )?.amount,
+  ).toBe("-15.00");
+});
+
+it("backs off a rate-limited Monzo without holding up Endute, and stops when disconnected", async () => {
+  const endute = await enduteFixture();
+  const f = await monzoAnalysisFixture(endute);
+  const { MonzoError } = await import("../integrations/monzo");
+  f.enduteProvider.transactions.mockResolvedValue({ results: [enduteTransaction(1)], next: null });
+  f.monzoProvider.transactions.mockRejectedValueOnce(
+    new MonzoError("Monzo is rate limiting requests. Wait before retrying.", "rate-limit", 120),
+  );
+  expect(await f.transactions.sync(f.owner)).toMatchObject({
+    error: "Monzo is rate limiting requests. Wait before retrying.",
+    retryAt: null,
+  });
+  expect((await store.transactions.state(f.owner)).monzo?.retryAt).toBe("2026-09-28T12:02:00.000Z");
+  expect((await store.transactions.list(f.owner)).rows).toHaveLength(1);
+  f.setTime("2026-09-28T12:01:00Z");
+  await f.transactions.sync(f.owner);
+  expect(f.monzoProvider.transactions).toHaveBeenCalledTimes(1);
+  f.setTime("2026-09-28T12:03:00Z");
+  expect((await f.transactions.sync(f.owner))?.error).toBeNull();
+  expect((await store.transactions.list(f.owner)).rows).toHaveLength(2);
+  const bank = (await store.banks.get(f.owner, f.bankId))!;
+  await f.service.disconnect(f.owner, f.bankId, bank.version);
+  f.setTime("2026-09-28T13:00:00Z");
+  await f.transactions.sync(f.owner);
+  expect(f.monzoProvider.transactions).toHaveBeenCalledTimes(2);
+  expect((await store.transactions.state(f.owner)).monzo).toBeUndefined();
+  await endute.service.disconnect(
+    f.owner,
+    "endute",
+    (await store.banks.get(f.owner, "endute"))!.version,
+  );
+  await expect(f.transactions.list(f.owner)).rejects.toThrow("Connect Monzo or Endute");
 });

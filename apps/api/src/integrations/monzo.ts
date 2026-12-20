@@ -26,6 +26,28 @@ const balanceSchema = z.object({
   total_balance: amount.optional(),
   currency: z.literal("GBP"),
 });
+const transactionsSchema = z.object({
+  transactions: z
+    .array(
+      z.object({
+        id: identifier,
+        created: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
+        // An empty string means authorised but not yet settled.
+        settled: z.string().nullish(),
+        amount,
+        currency: z.string().regex(/^[A-Z]{3}$/),
+        description: z.string().nullish(),
+        // An ID unless expanded; only the expanded form carries the name.
+        merchant: z.union([z.string(), z.object({ name: z.string().nullish() })]).nullish(),
+        counterparty: z.object({ name: z.string().nullish() }).nullish(),
+        metadata: z.record(z.string(), z.unknown()).nullish(),
+        category: z.string().nullish(),
+        scheme: z.string().nullish(),
+        decline_reason: z.string().nullish(),
+      }),
+    )
+    .max(100),
+});
 const potsSchema = z.object({
   pots: z.array(
     z.object({
@@ -60,10 +82,40 @@ export interface MonzoValuation {
   balances: MonzoBalance[];
   fetchedAt: string;
 }
+export interface MonzoTransaction {
+  id: string;
+  created: string;
+  settled: string | null;
+  /** Signed minor units of `currency`; negative is money out. */
+  amount: number;
+  currency: string;
+  description: string;
+  merchantName: string | null;
+  counterpartyName: string | null;
+  category: string | null;
+  scheme: string | null;
+  /** Set on transfers to and from a pot. */
+  potId: string | null;
+  declined: boolean;
+}
+export interface MonzoTransactionProvider {
+  /**
+   * One page of an account's transactions, oldest first, created after `since`
+   * (a timestamp, or the ID of the last transaction already read). `next` is the
+   * `since` of the following page, or null once the account is read to the end.
+   */
+  transactions(
+    accessToken: string,
+    accountId: string,
+    since: string,
+    signal?: AbortSignal,
+  ): Promise<{ results: MonzoTransaction[]; next: string | null }>;
+}
 export class MonzoError extends Error {
   constructor(
     message: string,
     readonly kind: "unavailable" | "unauthorized" | "approval" | "rate-limit" = "unavailable",
+    readonly retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = "MonzoError";
@@ -81,7 +133,9 @@ export interface MonzoProvider {
   revoke(accessToken: string): Promise<void>;
 }
 
-export class MonzoClient implements MonzoProvider {
+const transactionPage = 100;
+const text = (value: string | null | undefined) => value?.trim() || null;
+export class MonzoClient implements MonzoProvider, MonzoTransactionProvider {
   constructor(
     private readonly fetcher: typeof fetch = fetch,
     private readonly now: () => Date = () => new Date(),
@@ -97,13 +151,15 @@ export class MonzoClient implements MonzoProvider {
     }).toString();
     return url.toString();
   }
-  private async request(path: string, init: RequestInit): Promise<unknown> {
+  private async request(path: string, init: RequestInit, signal?: AbortSignal): Promise<unknown> {
     let response: Response;
     try {
       response = await this.fetcher(new URL(path, apiOrigin), {
         ...init,
         redirect: "error",
-        signal: AbortSignal.timeout(8000),
+        signal: signal
+          ? AbortSignal.any([AbortSignal.timeout(8000), signal])
+          : AbortSignal.timeout(8000),
       });
     } catch {
       throw new MonzoError("Monzo could not be reached. Try again.");
@@ -118,8 +174,14 @@ export class MonzoClient implements MonzoProvider {
         "Approve access in the Monzo app, then retry. If already approved, reconnect your account.",
         "approval",
       );
-    if (response.status === 429)
-      throw new MonzoError("Monzo is rate limiting requests. Wait before retrying.", "rate-limit");
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("retry-after"));
+      throw new MonzoError(
+        "Monzo is rate limiting requests. Wait before retrying.",
+        "rate-limit",
+        Number.isInteger(retry) && retry > 0 ? Math.min(retry, 86400) : null,
+      );
+    }
     if (!response.ok)
       throw new MonzoError(
         "Monzo could not complete this request. Check your client settings or try again.",
@@ -170,11 +232,53 @@ export class MonzoClient implements MonzoProvider {
   refresh(credentials: MonzoClientCredentials, refreshToken: string) {
     return this.tokens(credentials, { grant_type: "refresh_token", refresh_token: refreshToken });
   }
-  private get(path: string, accessToken: string) {
-    return this.request(path, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+  private get(path: string, accessToken: string, signal?: AbortSignal) {
+    return this.request(
+      path,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      },
+      signal,
+    );
+  }
+  async transactions(accessToken: string, accountId: string, since: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({
+      account_id: accountId,
+      since,
+      limit: String(transactionPage),
     });
+    query.append("expand[]", "merchant");
+    const result = transactionsSchema.safeParse(
+      await this.get(`/transactions?${query}`, accessToken, signal),
+    );
+    if (!result.success) throw new MonzoError("Monzo returned incomplete transaction data.");
+    const results = result.data.transactions
+      .map((row): MonzoTransaction => {
+        const pot = row.metadata?.pot_id;
+        return {
+          id: row.id,
+          created: new Date(row.created).toISOString(),
+          settled:
+            row.settled && !Number.isNaN(Date.parse(row.settled))
+              ? new Date(row.settled).toISOString()
+              : null,
+          amount: row.amount,
+          currency: row.currency,
+          description: row.description?.trim() ?? "",
+          merchantName: typeof row.merchant === "object" ? text(row.merchant?.name) : null,
+          counterpartyName: text(row.counterparty?.name),
+          category: text(row.category),
+          scheme: text(row.scheme),
+          potId: typeof pot === "string" && pot ? pot : null,
+          declined: !!row.decline_reason,
+        };
+      })
+      .sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
+    // A full page may have more behind it; the last ID read is where the next one starts.
+    const next = results.length === transactionPage ? results.at(-1)!.id : null;
+    if (next && next === since) throw new MonzoError("Monzo returned a repeated transaction page.");
+    return { results, next };
   }
   async value(accessToken: string): Promise<MonzoValuation> {
     const result = accountsSchema.safeParse(await this.get("/accounts", accessToken));

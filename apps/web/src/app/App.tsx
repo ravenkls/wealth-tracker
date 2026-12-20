@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { Alert, Box, Button, CircularProgress, Typography } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Routes, Route, Navigate, useLocation } from "react-router";
-import { useAppData } from "../lib/data";
+import { hasTransactionFeed, useAppData } from "../lib/data";
 const LiveOverview = lazy(() =>
   import("../features/overview/LiveOverview").then((module) => ({ default: module.LiveOverview })),
 );
@@ -176,9 +176,7 @@ function LivePages({
   readonly onClose: () => void;
 }) {
   useHistoryRefresh(data);
-  const enduteConnected = data.bankConnections.some(
-    (connection) => connection.provider === "endute",
-  );
+  const bankFeed = hasTransactionFeed(data);
   return (
     <>
       <Routes>
@@ -188,15 +186,11 @@ function LivePages({
         <Route path="/history" element={<HistoryPage data={data} />} />
         <Route
           path="/live"
-          element={
-            enduteConnected ? <LiveBudgetPage data={data} /> : <Navigate to="/accounts" replace />
-          }
+          element={bankFeed ? <LiveBudgetPage data={data} /> : <Navigate to="/accounts" replace />}
         />
         <Route
           path="/analysis"
-          element={
-            enduteConnected ? <AnalysisPage data={data} /> : <Navigate to="/accounts" replace />
-          }
+          element={bankFeed ? <AnalysisPage data={data} /> : <Navigate to="/accounts" replace />}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

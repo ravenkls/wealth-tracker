@@ -1,3 +1,4 @@
+import { transactionSources } from "./endute-transactions";
 import { ledgerEntries } from "./ledger";
 import { merchantName, ruleId, ruleInput, ruleMatcher, type TransactionRule } from "./rules";
 import type { TransactionRange } from "../storage/endute-transactions";
@@ -47,12 +48,12 @@ export class CategorisationService {
     private readonly model = "gemini-3.1-flash-lite",
   ) {}
   private async connected(owner: string) {
-    const bank = await this.store.banks.get(owner, "endute");
-    return !!bank && !bank.data.disconnected && !!bank.data.encryptedCredentials;
+    const sources = await transactionSources(this.store, owner);
+    return !!sources.endute || !!sources.monzo.length;
   }
   private async requireConnection(owner: string) {
     if (!(await this.connected(owner)))
-      throw new InputError("Connect Endute to manage transaction categories.");
+      throw new InputError("Connect Monzo or Endute to manage transaction categories.");
   }
   async status(owner: string) {
     await this.requireConnection(owner);

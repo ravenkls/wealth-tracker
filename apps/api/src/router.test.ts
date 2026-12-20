@@ -243,6 +243,17 @@ it("guards Analysis reads and refreshes and keeps pagination scoped to the signe
   ).rejects.toThrow("Sign in");
   await caller.analysis.refresh();
   expect(analysis.sync).toHaveBeenCalledWith("owner");
+  // Monzo's IDs are not UUIDs, and no ID may carry the separator a stored key is built with.
+  const monzo = {
+    accountId: "acc_00009237aqC8c5umZmrRdh",
+    transactionId: "tx_00008zIcpb1TB4yeIFXMzx",
+  };
+  await caller.analysis.exclude({ ...monzo, excluded: true });
+  expect(analysis.exclude).toHaveBeenCalledWith("owner", { ...monzo, excluded: true });
+  await expect(
+    caller.analysis.exclude({ ...monzo, transactionId: "tx_1#other", excluded: true }),
+  ).rejects.toThrow("transactionId");
+  expect(analysis.exclude).toHaveBeenCalledTimes(1);
 });
 it("manages access tokens only for a signed-in session on the app origin", async () => {
   const tokens = {

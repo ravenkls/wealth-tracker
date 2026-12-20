@@ -8,12 +8,12 @@ import type { BalanceRow } from "./balanceComposition";
 import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
 import { HoldingsPanel } from "./HoldingsPanel";
 import { holdingLots } from "./investmentHoldings";
-import type { AppData } from "../../lib/data";
+import { hasTransactionFeed, type AppData } from "../../lib/data";
 import { useCommittedSetting, useCommittedSpending } from "./useCommittedSpending";
 export function AccountCharts({ data }: { readonly data: AppData }) {
   const pensions = usePensions();
   // Committed spending is read from imported transactions, so it is only offered with a bank feed.
-  const analysed = data.bankConnections.some((connection) => connection.provider === "endute");
+  const analysed = hasTransactionFeed(data);
   const setting = useCommittedSetting(data);
   const subtract = analysed && setting.on;
   const spending = useCommittedSpending(data, subtract);

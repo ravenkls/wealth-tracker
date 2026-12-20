@@ -1,4 +1,5 @@
 import { hash } from "../auth/tokens";
+import Decimal from "decimal.js";
 import { createConversions } from "electrodb";
 import type { EnduteTransaction } from "../integrations/endute";
 import { InputError } from "../application/snapshot-service";
@@ -24,8 +25,20 @@ export interface AccountTransactionProgress {
   lastCompletedAt: string | null;
   backfillDone: boolean;
 }
-export interface TransactionSyncState {
+export interface MonzoSyncState {
   accounts: Record<string, AccountTransactionProgress>;
+  polledAt: string | null;
+  retryAt: string | null;
+  error: string | null;
+}
+/** Endute checks its stored key is unchanged; other feeds only that the bank is still connected. */
+export type ImportGuard = string | { bankId: string };
+export interface TransactionSyncState {
+  // Endute's accounts and errors sit at the top level, where they were before Monzo imported too.
+  accounts: Record<string, AccountTransactionProgress>;
+  monzo?: MonzoSyncState;
+  // Rows imported before aliases existed are indexed once, in pages.
+  aliases?: { cursor: string | null; done: boolean };
   accountIndex: number;
   lastAttemptAt: string | null;
   lastSyncedAt: string | null;
@@ -99,48 +112,95 @@ export class EnduteTransactionStore {
     owner: string,
     rows: StoredEnduteTransaction[],
     token: string,
-    credentials?: string,
+    guard?: ImportGuard,
   ) {
+    const key = (row: StoredEnduteTransaction) => `${row.accountId}#${row.id}`;
     // Stable IDs deduplicate overlapping provider pages; date changes move the chronological row.
-    const unique = [...new Map(rows.map((row) => [`${row.accountId}#${row.id}`, row])).values()];
-    if (!unique.length) return;
-    const previous = await this.identities(
+    const byKey = new Map(rows.map((row) => [key(row), row]));
+    if (!byKey.size) return;
+    // A bank's own ID belongs to the first row stored with it. The same transaction arriving
+    // through another feed has another account ID, and is that row again, not a new one.
+    const aliases = await this.aliases(
       owner,
-      unique.map((row) => `${row.accountId}#${row.id}`),
+      [...byKey.values()].flatMap((row) => row.upstream_transaction_id || []),
     );
+    const claims = new Map<string, string>();
+    const repeats: { target: string; row: StoredEnduteTransaction }[] = [];
+    for (const row of byKey.values()) {
+      const alias = row.upstream_transaction_id;
+      if (!alias) continue;
+      const holder = aliases.get(alias) ?? claims.get(alias);
+      if (!holder) claims.set(alias, key(row));
+      else if (holder !== key(row) && holder.split("#")[0] !== row.accountId)
+        repeats.push({ target: holder, row });
+    }
+    if (repeats.length) {
+      const held = await this.identities(
+        owner,
+        repeats.map((repeat) => repeat.target),
+      );
+      const stored = await this.readRows(
+        owner,
+        repeats.flatMap(({ target }) => {
+          const bookingDate = held.get(target)?.bookingDate;
+          return bookingDate ? [{ id: target, bookingDate }] : [];
+        }),
+      );
+      for (const { target, row } of repeats) {
+        const existing = stored.get(target);
+        if (!existing) {
+          // The row that held the ID is gone, so this one takes it over.
+          claims.set(row.upstream_transaction_id!, key(row));
+          continue;
+        }
+        byKey.delete(key(row));
+        // The stored row keeps its categories and exclusion. Only a changed amount, such as
+        // one that settled for a different sum, is carried over to it.
+        if (
+          existing.currency === row.currency &&
+          !new Decimal(existing.amount).eq(row.amount) &&
+          !byKey.has(target)
+        )
+          byKey.set(target, { ...existing, amount: row.amount });
+      }
+    }
+    const unique = [...byKey.values()];
+    const claimed = new Map([...claims].map(([alias, id]) => [id, alias]));
+    const previous = await this.identities(owner, unique.map(key));
     const fingerprints = new Map(
       unique.map((row) => {
         const { importedAt: _importedAt, ...source } = row;
-        return [`${row.accountId}#${row.id}`, hash(JSON.stringify(source))];
+        return [key(row), hash(JSON.stringify(source))];
       }),
     );
     const changed = unique.filter(
-      (row) =>
-        previous.get(`${row.accountId}#${row.id}`)?.digest !==
-        fingerprints.get(`${row.accountId}#${row.id}`),
+      (row) => previous.get(key(row))?.digest !== fingerprints.get(key(row)),
     );
-    for (let offset = 0; offset < changed.length; offset += 20) {
+    // Five writes a row and two checks stay inside DynamoDB's limit of 100 a transaction.
+    for (let offset = 0; offset < changed.length; offset += 16) {
       const result = await this.service.transaction
         .write((e) => [
           e.enduteSync
             .check({ owner })
             .where((a, o) => o.eq(a.leaseToken, token))
             .commit(),
-          ...(credentials
+          ...(guard
             ? [
                 e.bankConnection
-                  .check({ owner, id: "endute" })
-                  .where(
-                    (a, o) =>
-                      `${o.name(a.data)}.encryptedCredentials = ${o.value(a.data, credentials as never)} AND ${o.name(a.data)}.disconnected = ${o.value(a.data, false as never)}`,
+                  .check({ owner, id: typeof guard === "string" ? "endute" : guard.bankId })
+                  .where((a, o) =>
+                    typeof guard === "string"
+                      ? `${o.name(a.data)}.encryptedCredentials = ${o.value(a.data, guard as never)} AND ${o.name(a.data)}.disconnected = ${o.value(a.data, false as never)}`
+                      : `${o.name(a.data)}.disconnected = ${o.value(a.data, false as never)}`,
                   )
                   .commit(),
               ]
             : []),
-          ...changed.slice(offset, offset + 20).flatMap((row) => {
-            const id = `${row.accountId}#${row.id}`;
+          ...changed.slice(offset, offset + 16).flatMap((row) => {
+            const id = key(row);
             const digest = fingerprints.get(id)!;
             const old = previous.get(id)?.bookingDate;
+            const alias = claimed.get(id);
             return [
               ...(old && old !== row.booking_date
                 ? [e.enduteTransaction.delete({ owner, bookingDate: old, id }).commit()]
@@ -156,12 +216,71 @@ export class EnduteTransactionStore {
               e.categoryPending
                 .put({ owner, id, bookingDate: row.booking_date, digest, attempts: 0 })
                 .commit(),
+              ...(alias ? [e.transactionAlias.put({ owner, alias, id }).commit()] : []),
             ];
           }),
         ])
         .go();
       if (!committed(result)) throw new ConflictError();
     }
+    // An unchanged row can still lack its alias, when it was stored before aliases were kept.
+    const written = new Set(changed.map(key));
+    await this.putAliases(
+      owner,
+      [...claims].flatMap(([alias, id]) => (written.has(id) ? [] : [{ alias, id }])),
+    );
+  }
+  async aliases(owner: string, upstream: string[]) {
+    const items = await getAll(
+      (keys) => this.e.transactionAlias.get(keys).go({ consistent: true }),
+      [...new Set(upstream)].map((alias) => ({ owner, alias })),
+      "Transaction identities could not be read.",
+    );
+    return new Map(items.map((item) => [item.alias, item.id]));
+  }
+  private async putAliases(owner: string, entries: { alias: string; id: string }[]) {
+    let pending = entries.map((entry) => ({ owner, ...entry }));
+    for (let attempt = 0; pending.length && attempt < 5; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+      const { unprocessed } = await this.e.transactionAlias.put(pending).go();
+      pending = pending.filter((entry) => unprocessed.some((key) => key.alias === entry.alias));
+    }
+    if (pending.length) throw new Error("Transaction identities could not be saved.");
+  }
+  /** Indexes one page of rows stored before aliases were kept; returns the next cursor. */
+  async indexAliases(owner: string, cursor: string | null) {
+    const page = await this.list(owner, cursor ?? undefined, 500);
+    const found = new Map(
+      page.rows.flatMap((row): [string, string][] =>
+        row.upstream_transaction_id
+          ? [[row.upstream_transaction_id, `${row.accountId}#${row.id}`]]
+          : [],
+      ),
+    );
+    const taken = await this.aliases(owner, [...found.keys()]);
+    await this.putAliases(
+      owner,
+      [...found].flatMap(([alias, id]) => (taken.has(alias) ? [] : [{ alias, id }])),
+    );
+    return page.nextCursor;
+  }
+  /** The given rows that are already stored, under their own key or another feed's. */
+  async known(owner: string, rows: Pick<StoredEnduteTransaction, "accountId" | "id">[]) {
+    const [own, aliased] = await Promise.all([
+      this.identities(
+        owner,
+        rows.map((row) => `${row.accountId}#${row.id}`),
+      ),
+      this.aliases(
+        owner,
+        rows.map((row) => row.id),
+      ),
+    ]);
+    return new Set(
+      rows
+        .filter((row) => own.has(`${row.accountId}#${row.id}`) || aliased.has(row.id))
+        .map((row) => row.id),
+    );
   }
   async identities(owner: string, ids: string[]) {
     const items = await getAll(

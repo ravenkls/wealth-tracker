@@ -18,7 +18,7 @@ import {
 import { Link } from "react-router";
 import { formatGbp, formatMonth, pence } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
-import type { AppData } from "../../lib/data";
+import { hasTransactionFeed, type AppData } from "../../lib/data";
 import { Icon } from "../../components/Icon";
 import { PageHeading } from "../../components/PageHeading";
 import { PensionSwitch } from "../../components/PensionSwitch";
@@ -139,10 +139,7 @@ export function LiveOverview({
   const pensions = usePensions();
   const includePensions = pensions.include;
   const assets = countedAssets(includePensions);
-  const spending = useSpending(
-    data,
-    data.bankConnections.some((connection) => connection.provider === "endute"),
-  );
+  const spending = useSpending(data, hasTransactionFeed(data));
   const visibleAssets = selectedAssets(assets);
   const totalLabel = pensions.include ? "Net worth" : "Net worth excluding pensions";
   const latest = data.snapshots.at(-1),

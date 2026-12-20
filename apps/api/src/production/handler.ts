@@ -8,6 +8,7 @@ import { EnduteTransactionsService } from "../application/endute-transactions";
 import { EnduteService } from "../application/endute-service";
 import { EnduteClient } from "../integrations/endute";
 import { MonzoService } from "../application/monzo-service";
+import { MonzoTransactionImporter } from "../application/monzo-transactions";
 import { MonzoClient } from "../integrations/monzo";
 import { hash } from "../auth/tokens";
 import { DynamoDBClient, DescribeTableCommand } from "@aws-sdk/client-dynamodb";
@@ -70,9 +71,16 @@ async function initialize() {
   const store = new WealthStore(documents, config.DYNAMODB_TABLE);
   const provider = new Trading212Client();
   const cipher = new KmsCredentialCipher(new KMSClient({}), config.CREDENTIAL_KEY_ARN);
-  const monzo = new MonzoService(store, new MonzoClient(), cipher, config.APP_ORIGIN);
+  const monzoClient = new MonzoClient();
+  const monzo = new MonzoService(store, monzoClient, cipher, config.APP_ORIGIN);
   const enduteClient = new EnduteClient();
-  const analysis = new EnduteTransactionsService(store, enduteClient, cipher);
+  const analysis = new EnduteTransactionsService(
+    store,
+    enduteClient,
+    cipher,
+    undefined,
+    new MonzoTransactionImporter(store, monzoClient, monzo),
+  );
   const endute = new EnduteService(store, enduteClient, cipher);
   let geminiKey: { value: string; until: number } | undefined;
   const readGeminiKey = async () => {

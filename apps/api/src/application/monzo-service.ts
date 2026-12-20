@@ -210,6 +210,77 @@ export class MonzoService {
     await this.store.banks.save(userId, id, leased, bank.version);
     return leased;
   }
+  /** The stored credentials, with the access token renewed first when it has under `margin` left. */
+  private async renewed(
+    userId: string,
+    id: string,
+    bank: BankConnection,
+    save: (patch: Partial<BankConnection>) => Promise<void>,
+    margin: number,
+  ) {
+    if (bank.status === "reconnect" || bank.refreshInFlight)
+      throw new MonzoError("Reconnect Monzo to renew access safely.", "unauthorized");
+    const credentials = JSON.parse(
+      await this.cipher.decrypt(bank.encryptedCredentials!, this.context(userId, id)),
+    ) as Credentials;
+    if (Date.parse(credentials.tokens.expiresAt) <= this.now().getTime() + margin) {
+      // Persist before calling the one-use grant. A crashed/ambiguous refresh must not replay it.
+      await save({ refreshInFlight: true });
+      const tokens = await this.provider.refresh(credentials, credentials.tokens.refreshToken);
+      if (tokens.userId !== credentials.tokens.userId)
+        throw new MonzoError("Monzo account identity changed. Reconnect.", "unauthorized");
+      credentials.tokens = tokens;
+      await save({
+        encryptedCredentials: await this.cipher.encrypt(
+          JSON.stringify(credentials),
+          this.context(userId, id),
+        ),
+        refreshInFlight: false,
+      });
+    }
+    return credentials;
+  }
+  /**
+   * An access token good for at least ten more minutes, for reading transactions.
+   * A token with that long left is returned without writing, so a background import does not
+   * change the connection's version under an open dialog. Otherwise it is renewed under the
+   * same lease as a balance refresh, because Monzo's refresh grant can be used only once.
+   */
+  async accessToken(userId: string, id: string) {
+    const margin = 600000;
+    const current = await this.connection(userId, id);
+    if (current.status === "reconnect" || current.refreshInFlight)
+      throw new MonzoError("Reconnect Monzo to renew access safely.", "unauthorized");
+    // A refresh that holds the lease may be replacing the token right now.
+    if (current.leaseUntil > this.now().getTime())
+      throw new InputError("Monzo is being refreshed. Wait a moment and retry.");
+    const stored = JSON.parse(
+      await this.cipher.decrypt(current.encryptedCredentials!, this.context(userId, id)),
+    ) as Credentials;
+    if (Date.parse(stored.tokens.expiresAt) > this.now().getTime() + margin)
+      return stored.tokens.accessToken;
+    let bank = await this.lease(userId, id);
+    const save = async (patch: Partial<BankConnection>) => {
+      const updated = { ...bank, ...patch, version: bank.version + 1 };
+      await this.store.banks.save(userId, id, updated, bank.version);
+      bank = updated;
+    };
+    try {
+      const credentials = await this.renewed(userId, id, bank, save, margin);
+      await save({ leaseUntil: 0 });
+      return credentials.tokens.accessToken;
+    } catch (error) {
+      const reconnect =
+        bank.refreshInFlight || (error instanceof MonzoError && error.kind === "unauthorized");
+      await save({
+        leaseUntil: 0,
+        ...(reconnect
+          ? { status: "reconnect" as const, error: "Reconnect Monzo to renew access safely." }
+          : {}),
+      });
+      throw error;
+    }
+  }
   async refresh(userId: string, id: string) {
     let bank = await this.lease(userId, id);
     const save = async (patch: Partial<BankConnection>) => {
@@ -218,26 +289,7 @@ export class MonzoService {
       bank = updated;
     };
     try {
-      if (bank.status === "reconnect" || bank.refreshInFlight)
-        throw new MonzoError("Reconnect Monzo to renew access safely.", "unauthorized");
-      const credentials = JSON.parse(
-        await this.cipher.decrypt(bank.encryptedCredentials!, this.context(userId, id)),
-      ) as Credentials;
-      if (Date.parse(credentials.tokens.expiresAt) <= this.now().getTime() + 60000) {
-        // Persist before calling the one-use grant. A crashed/ambiguous refresh must not replay it.
-        await save({ refreshInFlight: true });
-        const tokens = await this.provider.refresh(credentials, credentials.tokens.refreshToken);
-        if (tokens.userId !== credentials.tokens.userId)
-          throw new MonzoError("Monzo account identity changed. Reconnect.", "unauthorized");
-        credentials.tokens = tokens;
-        await save({
-          encryptedCredentials: await this.cipher.encrypt(
-            JSON.stringify(credentials),
-            this.context(userId, id),
-          ),
-          refreshInFlight: false,
-        });
-      }
+      const credentials = await this.renewed(userId, id, bank, save, 60000);
       const valuation = await this.provider.value(credentials.tokens.accessToken);
       const accounts = (await this.store.accounts.list(userId)).filter(
         (record) => record.data.automation?.connectionId === id && !record.data.archived,

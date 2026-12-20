@@ -1,4 +1,4 @@
-import { useAppData } from "../lib/data";
+import { hasTransactionFeed, useAppData } from "../lib/data";
 import {
   Avatar,
   Box,
@@ -29,7 +29,7 @@ const navigation = [
   ["analysis", "Analysis"],
 ] as const;
 type Destination = (typeof navigation)[number][0];
-const needsEndute = (icon: string) => icon === "analysis" || icon === "live";
+const needsBankFeed = (icon: string) => icon === "analysis" || icon === "live";
 const path = (icon: Destination) => (icon === "overview" ? "/" : `/${icon}`);
 // The tab bar has room for three destinations; the rest sit behind "More".
 const tabs: readonly Destination[] = ["overview", "accounts", "budget"];
@@ -154,14 +154,12 @@ function PensionsItem({ iconSize, tall }: { readonly iconSize?: number; readonly
 export function AppShell({ children, preview, onRecord, user, onLogout }: AppShellProps) {
   const location = useLocation();
   const wealth = useAppData(!preview && !!user);
-  const analysisEnabled =
-    !preview &&
-    !!wealth.data?.bankConnections.some((connection) => connection.provider === "endute");
+  const analysisEnabled = !preview && !!wealth.data && hasTransactionFeed(wealth.data);
   const appearance = useAppearance();
   const [moreOpen, setMoreOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const disabled = (icon: Destination) =>
-    (preview && icon !== "overview") || (needsEndute(icon) && !analysisEnabled);
+    (preview && icon !== "overview") || (needsBankFeed(icon) && !analysisEnabled);
   const selected = (icon: Destination) => location.pathname === path(icon);
   const nextMode = appearance.mode === "dark" ? "light" : "dark";
   const name = user?.name ?? (import.meta.env.DEV && preview ? "Jamie Davis" : "Not signed in");
@@ -213,7 +211,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               disabled={disabled(icon)}
               aria-current={selected(icon) ? "page" : undefined}
               title={
-                needsEndute(icon) && !analysisEnabled ? `Connect Endute to use ${label}` : label
+                needsBankFeed(icon) && !analysisEnabled ? `Connect a bank to use ${label}` : label
               }
             >
               <ListItemIcon>
@@ -434,8 +432,8 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               <ListItemText
                 primary={label}
                 secondary={
-                  needsEndute(icon) && !analysisEnabled
-                    ? "Connect Endute in Accounts to use this"
+                  needsBankFeed(icon) && !analysisEnabled
+                    ? "Connect a bank in Accounts to use this"
                     : ""
                 }
               />

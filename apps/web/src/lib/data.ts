@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 export type AppData = Awaited<ReturnType<typeof api.bootstrap.query>>;
+// Transactions are imported from any connected bank, whichever service it is connected through.
+export const hasTransactionFeed = (data: Pick<AppData, "bankConnections">) =>
+  data.bankConnections.length > 0;
 export function useAppData(enabled = true) {
   return useQuery({
     enabled,

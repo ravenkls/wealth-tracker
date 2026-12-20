@@ -119,3 +119,7 @@ Expected dates for monthly, quarterly and annual payments now keep their day of 
 Verified with `pnpm check` and browser screenshots of the strip in both themes, including a case where both carve-outs are too narrow to bracket.
 
 The figures beside the net worth are now a sum that starts from cash: Cash − Owed − Committed = Free cash (Cash − Owed = Cash after debts with the switch off), with the signs drawn in and exact pence so it always adds up. It replaced a row that opened with Held, which includes investments and pensions and so read as a sum that did not add up. The sentence under the strip no longer repeats what is left; it names what is owed and committed, and says so when they come to more than the cash held.
+
+## Monzo transaction import
+
+Analysis no longer needs Endute: a ready Monzo connection imports its current accounts' transactions into the same store, at most every 15 minutes on the existing schedule and at once on Refresh. A transaction that Endute already imported is recognised by Monzo's own transaction ID and kept as one row, with its category and exclusion; only a changed amount is carried over. The first import covers the last 89 days, which is all Monzo serves after sign-in. Flex transactions, webhooks and a full-history backfill at sign-in are not implemented. Tested against DynamoDB Local with a mocked Monzo; not yet run against the live Monzo API. See [Monzo integration](monzo-integration.md#transactions).

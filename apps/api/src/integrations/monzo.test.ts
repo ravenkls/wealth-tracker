@@ -171,3 +171,109 @@ it("includes business and Flex with clear names and debt classification, without
   expect(fetcher).toHaveBeenCalledTimes(6);
   expect(JSON.stringify(value)).not.toContain("private-identifier");
 });
+it("reads a transaction page oldest first, expanding merchants and flagging pots and declines", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      transactions: [
+        {
+          id: "tx_2",
+          created: "2026-09-28T09:00:00.5Z",
+          settled: "",
+          amount: -10000,
+          currency: "GBP",
+          description: "pot_1",
+          merchant: null,
+          counterparty: {},
+          metadata: { pot_id: "pot_1" },
+          scheme: "uk_retail_pot",
+        },
+        {
+          id: "tx_1",
+          created: "2026-09-27T12:20:18Z",
+          settled: "2026-09-28T12:20:18Z",
+          amount: -510,
+          currency: "GBP",
+          description: "THE DE BEAUVOIR DELI C LONDON        GBR",
+          merchant: { id: "merch_1", name: " The De Beauvoir Deli Co. " },
+          category: "eating_out",
+          notes: "ignored",
+        },
+        {
+          id: "tx_3",
+          created: "2026-09-28T10:00:00Z",
+          amount: -2000,
+          currency: "GBP",
+          merchant: "merch_2",
+          counterparty: { name: "A Friend" },
+          decline_reason: "INSUFFICIENT_FUNDS",
+        },
+      ],
+    }),
+  );
+  const page = await new MonzoClient(fetcher).transactions(
+    "access",
+    "acc",
+    "2026-07-01T00:00:00.000Z",
+  );
+  const [url, request] = fetcher.mock.calls[0]!;
+  expect(new URL(String(url)).searchParams.toString()).toBe(
+    new URLSearchParams([
+      ["account_id", "acc"],
+      ["since", "2026-07-01T00:00:00.000Z"],
+      ["limit", "100"],
+      ["expand[]", "merchant"],
+    ]).toString(),
+  );
+  expect(request?.headers).toMatchObject({ Authorization: "Bearer access" });
+  expect(page.next).toBeNull();
+  expect(page.results).toEqual([
+    {
+      id: "tx_1",
+      created: "2026-09-27T12:20:18.000Z",
+      settled: "2026-09-28T12:20:18.000Z",
+      amount: -510,
+      currency: "GBP",
+      description: "THE DE BEAUVOIR DELI C LONDON        GBR",
+      merchantName: "The De Beauvoir Deli Co.",
+      counterpartyName: null,
+      category: "eating_out",
+      scheme: null,
+      potId: null,
+      declined: false,
+    },
+    expect.objectContaining({ id: "tx_2", settled: null, potId: "pot_1", merchantName: null }),
+    expect.objectContaining({ id: "tx_3", counterpartyName: "A Friend", declined: true }),
+  ]);
+});
+it("continues from the last transaction of a full page and rejects a page that goes nowhere", async () => {
+  const full = (first: number) =>
+    Response.json({
+      transactions: Array.from({ length: 100 }, (_, index) => ({
+        id: `tx_${String(first + index).padStart(4, "0")}`,
+        created: new Date(Date.UTC(2026, 8, 1, 0, first + index)).toISOString(),
+        amount: -100,
+        currency: "GBP",
+      })),
+    });
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => full(1));
+  const client = new MonzoClient(fetcher);
+  expect((await client.transactions("access", "acc", "2026-07-01T00:00:00Z")).next).toBe("tx_0100");
+  await expect(client.transactions("access", "acc", "tx_0100")).rejects.toThrow("repeated");
+  fetcher.mockResolvedValue(Response.json({ transactions: [{ id: "tx_1", amount: "1" }] }));
+  await expect(client.transactions("access", "acc", "tx_0100")).rejects.toThrow("incomplete");
+});
+it("carries Monzo's Retry-After on a rate-limited request", async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "90" } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  const client = new MonzoClient(fetcher);
+  await expect(client.transactions("access", "acc", "tx_1")).rejects.toMatchObject({
+    kind: "rate-limit",
+    retryAfterSeconds: 90,
+  });
+  await expect(client.transactions("access", "acc", "tx_1")).rejects.toMatchObject({
+    kind: "rate-limit",
+    retryAfterSeconds: null,
+  });
+});

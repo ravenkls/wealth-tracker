@@ -7,6 +7,7 @@ import { EnduteTransactionsService } from "../application/endute-transactions";
 import { EnduteService } from "../application/endute-service";
 import { EnduteClient } from "../integrations/endute";
 import { MonzoService } from "../application/monzo-service";
+import { MonzoTransactionImporter } from "../application/monzo-transactions";
 import { MonzoClient } from "../integrations/monzo";
 import { hash } from "../auth/tokens";
 import { WealthStore } from "../storage/records";
@@ -53,9 +54,16 @@ if (!config.encryptionKey)
 const wealthStore = new WealthStore(documents, config.tableName);
 const cipher = new LocalCredentialCipher(config.encryptionKey);
 const provider = new Trading212Client();
-const monzo = new MonzoService(wealthStore, new MonzoClient(), cipher, config.appOrigin);
+const monzoClient = new MonzoClient();
+const monzo = new MonzoService(wealthStore, monzoClient, cipher, config.appOrigin);
 const enduteClient = new EnduteClient();
-const analysis = new EnduteTransactionsService(wealthStore, enduteClient, cipher);
+const analysis = new EnduteTransactionsService(
+  wealthStore,
+  enduteClient,
+  cipher,
+  undefined,
+  new MonzoTransactionImporter(wealthStore, monzoClient, monzo),
+);
 const readGeminiKey = async () => {
   if (!process.env.GEMINI_API_KEY) throw new GeminiError("Set GEMINI_API_KEY on the local server.");
   return process.env.GEMINI_API_KEY;

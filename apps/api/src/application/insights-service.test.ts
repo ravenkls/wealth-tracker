@@ -538,7 +538,7 @@ it("works from balances alone when no bank is connected", async () => {
     ],
   });
   categorisation.ledger.mockRejectedValue(
-    new InputError("Connect Endute to manage transaction categories."),
+    new InputError("Connect Monzo or Endute to manage transaction categories."),
   );
   await service.request("user", "manual");
   await service.run("user");

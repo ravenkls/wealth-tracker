@@ -56,6 +56,8 @@ const transactionListInput = z
       input.from <= input.to && Date.parse(input.to) - Date.parse(input.from) <= 366 * 86400000,
     "Choose a date range of up to one year.",
   );
+// Endute's IDs are UUIDs and Monzo's are prefixed strings; neither may hold the "#" that joins them.
+const transactionKeyPart = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const monthRangeInput = z.object({ from: period.optional(), to: period.optional() });
 const ledgerInput = z
   .object({ cursor: z.string().max(2000).optional(), from: z.iso.date(), to: z.iso.date() })
@@ -389,7 +391,7 @@ export function createRouter(d: ApiDependencies) {
     analysis: router({
       status: protectedProcedure
         .meta({
-          mcp: "State of the bank transaction import: per-account progress, last sync time and any error. Needs an Endute bank connection.",
+          mcp: "State of the bank transaction import: per-account progress, last sync time and any error. Needs a Monzo or Endute bank connection.",
         })
         .query(({ ctx }) => run(() => analysis().status(ctx.user.userId))),
       transactions: protectedProcedure
@@ -425,7 +427,7 @@ export function createRouter(d: ApiDependencies) {
         ),
       list: protectedProcedure
         .meta({
-          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, countsAs (spending, saving or ignored, taken from its category: only spending counts towards spending and budget figures), whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs an Endute bank connection.",
+          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, countsAs (spending, saving or ignored, taken from its category: only spending counts towards spending and budget figures), whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs a Monzo or Endute bank connection.",
         })
         .input(transactionListInput)
         .query(({ ctx, input }) =>
@@ -471,20 +473,26 @@ export function createRouter(d: ApiDependencies) {
         ),
       refresh: protectedProcedure
         .meta({
-          mcp: "Import new bank transactions from Endute now instead of waiting for the five-minute schedule. Returns the import state.",
+          mcp: "Import new bank transactions from the connected Monzo and Endute feeds now instead of waiting for the schedule. Returns the import state.",
         })
         .mutation(({ ctx }) => run(() => analysis().sync(ctx.user.userId))),
       exclude: protectedProcedure
         .meta({
           mcp: "Exclude one transaction from analysis and budgets (for example a transfer between own accounts), or include it again. accountId and transactionId come from analysis_list.",
         })
-        .input(z.object({ accountId: z.uuid(), transactionId: z.uuid(), excluded: z.boolean() }))
+        .input(
+          z.object({
+            accountId: transactionKeyPart,
+            transactionId: transactionKeyPart,
+            excluded: z.boolean(),
+          }),
+        )
         .mutation(({ ctx, input }) => run(() => analysis().exclude(ctx.user.userId, input))),
     }),
     categories: router({
       status: protectedProcedure
         .meta({
-          mcp: "The user's transaction categories (id, name, linked budget category, and countsAs: spending, saving for money put away or invested, or ignored for transfers between own accounts) with their version, and the state of automatic categorisation. Needs an Endute bank connection.",
+          mcp: "The user's transaction categories (id, name, linked budget category, and countsAs: spending, saving for money put away or invested, or ignored for transfers between own accounts) with their version, and the state of automatic categorisation. Needs a Monzo or Endute bank connection.",
         })
         .query(({ ctx }) => run(() => categorisation().status(ctx.user.userId))),
       save: protectedProcedure
@@ -507,8 +515,8 @@ export function createRouter(d: ApiDependencies) {
         })
         .input(
           z.object({
-            accountId: z.uuid(),
-            transactionId: z.uuid(),
+            accountId: transactionKeyPart,
+            transactionId: transactionKeyPart,
             categoryId: z.uuid().nullable(),
             expectedVersion,
           }),

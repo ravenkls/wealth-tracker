@@ -9,7 +9,7 @@ AWS account `235607286117`, region `eu-west-2`. CloudFront's ACM certificate is 
 - Private S3 assets behind CloudFront with origin access control and an extensionless-path SPA rewrite.
 - `/api/*`, `/auth/*` and `/mcp` route uncached to HTTP API Gateway and one ARM64 Node 24 Lambda.
 - One on-demand DynamoDB table with `pk`/`sk`, `expiresAt` TTL, point-in-time recovery and deletion protection.
-- A private transaction worker and EventBridge Scheduler running every five minutes import Endute transactions into the same table.
+- A private transaction worker and EventBridge Scheduler running every five minutes import Endute and Monzo transactions into the same table. Monzo is read at most every 15 minutes within that schedule.
 - One rotating KMS key for provider credentials. Ciphertext is bound to the user/connection using encryption context.
 - Google OAuth configuration in Secrets Manager, loaded on cold start. No secrets in Terraform state, Lambda environment variables, browser bundles or GitHub secrets.
 - HttpOnly, Secure, SameSite=Lax session cookies. Both API mutations and logout validate the public origin.
@@ -72,7 +72,7 @@ The command requires complete provider history, checks the entire snapshot set a
 
 Before the first deployment containing `endute-sync.tf`, apply the updated bootstrap IAM policy using the administrator profile. CI cannot update its own deployment policy. Review the bootstrap plan and apply it before pushing the application deployment; this adds only the scoped Scheduler and execution-role permissions described in `bootstrap/github.tf`. Preserve the existing bootstrap state and refresh its encrypted S3 backup using the procedure above.
 
-The worker reuses the application bundle through `index.syncHandler`, has a 600-second timeout, 1024 MB (writing insights runs SQL in a second process) and no API Gateway route. Sync and categorisation jobs stop themselves well inside two minutes; the longer limit is for writing insights. Scheduler invokes a registry dispatcher; user jobs are invoked asynchronously through IAM. Payloads contain user IDs and registry cursors, never credentials or transactions. Lambda async delivery and scheduler retries are bounded to five minutes; the next scheduled run reconciles incomplete work. Existing Endute connections register on their next app load; new connections register atomically at creation. Disconnect unregisters them.
+The worker reuses the application bundle through `index.syncHandler`, has a 600-second timeout, 1024 MB (writing insights runs SQL in a second process) and no API Gateway route. Sync and categorisation jobs stop themselves well inside two minutes; the longer limit is for writing insights. Scheduler invokes a registry dispatcher; user jobs are invoked asynchronously through IAM. Payloads contain user IDs and registry cursors, never credentials or transactions. Lambda async delivery and scheduler retries are bounded to five minutes; the next scheduled run reconciles incomplete work. Existing Endute connections register on their next app load; new connections register atomically at creation. Disconnect unregisters them. Monzo connections register on the next app load and are dropped by the first scheduled run that finds no bank connected.
 
 ## Gemini transaction categorisation
 

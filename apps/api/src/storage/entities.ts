@@ -184,6 +184,15 @@ export function analysisEntities({ client, table }: Config) {
       },
       config,
     ),
+    // The bank's own ID for a transaction, pointing at the one stored row that holds it.
+    transactionAlias: new Entity(
+      {
+        model: model("transactionAlias"),
+        attributes: { owner: required, alias: required, id: required },
+        indexes: ownerKeys(["alias"]),
+      },
+      config,
+    ),
     categoryConfig: new Entity(
       {
         model: model("categoryConfig"),

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { colors, tint } from "../../components/charts/chartData";
 import { ChartEmpty, chartMoney } from "../../components/charts/ChartFrame";
+import { BigMoney } from "../../components/open";
 import { formatPounds } from "../../lib/money";
 import { formatDate } from "../analysis/highlights";
 import { balanceComposition, foldRows } from "./balanceComposition";
@@ -18,12 +19,12 @@ const groupGap = 5;
 const hatch = (line: string, spacing: number) =>
   `repeating-linear-gradient(135deg, ${line} 0 1.5px, transparent 1.5px ${spacing}px)`;
 // Cash that is owed stays in place but is hollowed out: dimmed towards the card, with fine lines.
-const owedFill = `${hatch(tint(colors.cash, 0.5), 7)}, color-mix(in srgb, var(--chart-surface) 76%, transparent)`;
+const owedFill = `${hatch(tint(colors.cash, 0.5), 7)}, color-mix(in srgb, var(--paper-bg) 76%, transparent)`;
 const dots = (dot: string, spacing: number) =>
   `radial-gradient(circle at ${spacing / 2}px ${spacing / 2}px, ${dot} ${spacing / 5}px, transparent ${spacing / 4}px) 0 0 / ${spacing}px ${spacing}px`;
 // Cash already committed is dimmed less than cash owed, and dotted rather than lined, so the two
 // read apart even where they are only a few pixels wide.
-const committedFill = `${dots("color-mix(in srgb, var(--chart-surface) 80%, transparent)", 6)}, color-mix(in srgb, var(--chart-surface) 42%, transparent)`;
+const committedFill = `${dots("color-mix(in srgb, var(--paper-bg) 80%, transparent)", 6)}, color-mix(in srgb, var(--paper-bg) 42%, transparent)`;
 // A bracket narrower than this is a smudge, so it is left out and the shading speaks for itself.
 const bracketMin = 12;
 const easing = {
@@ -100,8 +101,8 @@ function Swatch({
           ? {
               background:
                 carved === "owed"
-                  ? `${hatch(tint(color, 0.75), 4)}, color-mix(in srgb, ${color} 22%, var(--chart-surface))`
-                  : `${dots("var(--chart-surface)", 4)}, color-mix(in srgb, ${color} 60%, var(--chart-surface))`,
+                  ? `${hatch(tint(color, 0.75), 4)}, color-mix(in srgb, ${color} 22%, var(--paper-bg))`
+                  : `${dots("var(--paper-bg)", 4)}, color-mix(in srgb, ${color} 60%, var(--paper-bg))`,
               boxShadow: `inset 0 0 0 1px ${tint(color, 0.55)}`,
             }
           : { bgcolor: color }),
@@ -169,25 +170,9 @@ function Section({
 }) {
   return (
     <Box component="section" aria-label={title} sx={{ minWidth: 0 }}>
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 1,
-          pb: 1,
-          mb: 1.25,
-          borderBottom: 1,
-          borderColor: "divider",
-          fontSize: 13,
-          fontWeight: 600,
-        }}
-      >
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, fontSize: 13, fontWeight: 600 }}>
         {swatch}
-        <Typography
-          component="h3"
-          noWrap
-          sx={{ flex: 1, fontSize: "inherit", fontWeight: "inherit" }}
-        >
+        <Typography component="h3" noWrap sx={{ fontSize: "inherit", fontWeight: "inherit" }}>
           {title}
         </Typography>
         {share && (
@@ -195,10 +180,20 @@ function Section({
             {share}
           </Box>
         )}
-        <Box component="span" sx={{ whiteSpace: "nowrap" }}>
-          {total}
-        </Box>
       </Box>
+      <Typography
+        sx={{
+          fontSize: 26,
+          fontWeight: 600,
+          letterSpacing: "-.7px",
+          lineHeight: 1.2,
+          mt: 0.75,
+          mb: 1.25,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {total}
+      </Typography>
       {children}
       {footer && (
         <Box
@@ -339,6 +334,7 @@ export function BalanceStrip({
   committed,
   subtract,
   empty,
+  action,
 }: {
   readonly rows: readonly BalanceRow[];
   readonly includePensions: boolean;
@@ -347,6 +343,8 @@ export function BalanceStrip({
   /** Take what is owed and committed off the cash, rather than marking it on the cash. */
   readonly subtract?: boolean;
   readonly empty: string;
+  /** The switches that change these figures, set beside the headline. */
+  readonly action?: ReactNode;
 }) {
   const figures = balanceComposition(rows, includePensions, committed?.total ?? 0);
   // Nothing left to pay is nothing to subtract, so the card reads as it does without the option.
@@ -368,7 +366,13 @@ export function BalanceStrip({
       grow: group.asset === "pensions" && !includePensions ? 0 : reduced ? freeCash : group.total,
     };
   });
-  if (!rows.some((row) => row.value !== 0)) return <ChartEmpty>{empty}</ChartEmpty>;
+  if (!rows.some((row) => row.value !== 0))
+    return (
+      <>
+        {action && <Box sx={{ display: "flex", justifyContent: "flex-end" }}>{action}</Box>}
+        <ChartEmpty>{empty}</ChartEmpty>
+      </>
+    );
   const { groups, debts } = figures;
   const group = (asset: BalanceAsset) => groups.find((item) => item.asset === asset);
   const cash = group("cash"),
@@ -429,22 +433,14 @@ export function BalanceStrip({
           rowGap: 1.5,
         }}
       >
-        <Box>
-          <Typography color="text.secondary" sx={{ fontSize: 12 }}>
+        <Box sx={{ display: "grid", gap: 1.25 }}>
+          <Typography color="text.secondary" sx={{ fontSize: 13 }}>
             {figures.owed > 0 ? "Net worth" : "Held"}
             {off && spoken ? " after committed spending" : ""}
             {excluded ? ", excluding pensions" : ""}
+            {" · to scale"}
           </Typography>
-          <Typography
-            sx={{
-              fontSize: { xs: 30, sm: 36 },
-              lineHeight: 1.12,
-              fontWeight: 600,
-              letterSpacing: "-.8px",
-            }}
-          >
-            {formatPounds(off ? figures.netAfterCommitted : figures.net)}
-          </Typography>
+          <BigMoney value={chartMoney(off ? figures.netAfterCommitted : figures.net)} size={64} />
         </Box>
         {(figures.owed > 0 || spoken) && (
           <Box
@@ -453,7 +449,7 @@ export function BalanceStrip({
               flexWrap: "wrap",
               columnGap: 1.5,
               rowGap: 1,
-              pb: 0.5,
+              pb: 0.75,
             }}
           >
             {/* A sum that starts from cash, in exact pence so it always adds up. What is held
@@ -469,6 +465,7 @@ export function BalanceStrip({
             />
           </Box>
         )}
+        {action && <Box sx={{ ml: "auto", pb: 0.25 }}>{action}</Box>}
       </Box>
       {total > 0 && (
         <Box aria-hidden sx={{ mt: 3 }}>
@@ -477,7 +474,7 @@ export function BalanceStrip({
               display: "flex",
               gap: `${groupGap}px`,
               height: { xs: 36, sm: 44 },
-              borderRadius: "10px",
+              borderRadius: "12px",
               overflow: "hidden",
             }}
           >
@@ -617,8 +614,9 @@ export function BalanceStrip({
       <Box
         sx={{
           columnWidth: 240,
-          columnGap: 4,
-          mt: 3,
+          columnGap: 7,
+          columnRule: "1px solid var(--app-line)",
+          mt: 3.5,
           mb: -3,
           // Padding, not margin: a margin is dropped where a column breaks.
           "& > *": { breakInside: "avoid", pb: 3 },

@@ -193,6 +193,7 @@ export function HoldingsPanel({
     : null;
   return (
     <ChartFrame
+      major
       title="Investment holdings"
       subtitle={
         view.focus

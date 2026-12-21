@@ -20,7 +20,7 @@
 
 - UI polish across live pages and dialogs: aligned table values, readable long labels/notes, responsive budget layouts, scrollable forms with visible actions and navigation scroll reset. See [UI review](ui-polish-review.md).
 
-- Account-persisted light/dark appearance with a sidebar switch. Dark mode uses near-black surfaces; light mode uses white panels on a soft grey canvas. Tables, dialogs, controls, chart axes/tooltips and line contrast follow the theme. New users default to dark. A local cache applies the last confirmed theme before the first paint and while account settings load; the account remains authoritative. Appearance is stored separately from table preferences, with version checks and failed-save recovery.
+- Account-persisted light/dark appearance with a sidebar switch. Dark mode uses a near-black ground; light mode a soft warm-grey one (see Open layout below for what sits on a surface). Tables, dialogs, controls, chart axes/tooltips and line contrast follow the theme. New users default to dark. A local cache applies the last confirmed theme before the first paint and while account settings load; the account remains authoritative. Appearance is stored separately from table preferences, with version checks and failed-save recovery.
 
 - Accounts are separated into manually tracked Cash/Debt/Investment/Pension accounts and automated Trading 212 tracking. Cash/Debt can be reclassified inline without rewriting snapshots. Manual investment totals are included in recording/corrections, asset filters and funding destinations; savings/spending inference is withheld for affected intervals. Existing records need no migration.
 
@@ -143,3 +143,16 @@ The balance forecast moved from the top of the plan to a Forecast tab on Analysi
 Without a bank connection there is no spending to show, so Budget opens the plan directly and the forecast stays at the top of it, as before.
 
 Verified with `pnpm check` and by clicking through the app in a browser against mocked API responses at desktop and phone widths: Budget from the sidebar and the tab bar, the cog and the way back, the forecast tab and a saved change to its assumptions, the old `/live` address, an account with no bank connection and one with no budget.
+
+## Open layout
+
+The app no longer puts every block in a card. Content sits on the page ground; only things that can be picked up or opened keep a surface (envelope tiles, account tiles, the update-balances nudge, dialogs and menus). Sections are separated by space and one hairline, blocks side by side by a vertical hairline (`divided()` in `components/open.tsx`), and headline figures are large with pence set smaller. The sidebar has no border and marks the current page with weight, an accent icon and a dot; tabs are underlined over a hairline; toggle groups are borderless with the chosen option on a soft fill; buttons are pills. `Widget`, `ChartFrame`, the Analysis `Section` and `DataTable` lost their frames, so every page built from them follows. Chart strokes that cut a shape out of its background use `--paper-bg`, which is the page ground outside a `Paper` and the surface inside one.
+
+Two pages changed in content as well as look:
+
+- Overview replaces the single "Left to spend" widget with a strip for the saved budget period: what is left, the daily amount that keeps inside it, and a compact tile per everyday envelope with its level, each linking to Budget. Net worth is the headline figure above an area chart, beside the "Worth knowing" list.
+- Accounts shows each account as a tile: balance, change since the previous recorded month, a trend line from recorded months, type, provider and when it was last updated. A connection with nothing to total shows what it needs instead. The tile opens the account (edit for a manual one, manage for a connection) and has the same action menu as the table row. The table is still there behind a Tiles/Table switch, remembered on the device (`wealth.accounts.view`), and tiles follow the table's saved row order.
+
+History leads with the latest recorded net worth and what was saved between readings; Analysis keeps its tabs and content with the frames removed. The live budget and the budget plan take the shared styles (pills, tabs, frameless tables) but were not redesigned. The development sample dashboard still renders the original card mockup.
+
+Verified with `pnpm check` and browser screenshots against mocked API responses: Overview, Accounts, History and every Analysis tab at desktop width in dark, Overview and Accounts in light, the four pages at phone width, Budget and the budget plan, and opening an account from a tile, a tile's menu and the table view. Not checked against a live account or the real API.

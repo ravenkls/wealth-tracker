@@ -64,7 +64,7 @@ export function useSpending(data: AppData, enabled: boolean) {
     return {
       tracking: tracking.tracked ? tracking : null,
       live: everyday.length
-        ? { totals: everydayTotals(everyday), period: live.period, span: live.span }
+        ? { totals: everydayTotals(everyday), period: live.period, span: live.span, all: live }
         : null,
     };
   }, [model, plan, links, window.month, window.asOf, today, ledger.entries]);

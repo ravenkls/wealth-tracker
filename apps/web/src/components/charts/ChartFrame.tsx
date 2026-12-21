@@ -1,29 +1,25 @@
-import { Box, Paper, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import type { ReactNode } from "react";
-export const chartGrid = {
-  display: "grid",
-  gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "repeat(2,minmax(0,1fr))" },
-  gap: 3,
-  mb: 3,
-};
+import { divided } from "../open";
+// Charts side by side on a wide page, with a hairline between them.
+export const chartGrid = { ...divided([{ from: 1200, columns: 2 }]), mb: 3 };
+// A chart on the page: its name, what it shows, its controls, then the chart itself.
 export function ChartFrame({
   title,
   subtitle,
   action,
   children,
+  major = false,
 }: {
   readonly title: string;
   readonly subtitle?: string;
+  // A section of the page in its own right, rather than one chart among several.
+  readonly major?: boolean;
   readonly action?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <Paper
-      component="section"
-      aria-label={title}
-      variant="outlined"
-      sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}
-    >
+    <Box component="section" aria-label={title} sx={{ minWidth: 0 }}>
       <Box
         sx={{
           display: "flex",
@@ -31,16 +27,19 @@ export function ChartFrame({
           alignItems: "start",
           gap: 2,
           mb: 2,
-          minHeight: 56,
+          minHeight: 52,
           flexWrap: "wrap",
         }}
       >
         <Box sx={{ flex: "1 1 0", minWidth: 180 }}>
-          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 550 }}>
+          <Typography
+            component="h2"
+            sx={{ fontSize: major ? 20 : 17, fontWeight: 650, letterSpacing: "-.3px" }}
+          >
             {title}
           </Typography>
           {subtitle && (
-            <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5 }}>
+            <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
               {subtitle}
             </Typography>
           )}
@@ -48,7 +47,7 @@ export function ChartFrame({
         {action}
       </Box>
       {children}
-    </Paper>
+    </Box>
   );
 }
 export function ChartEmpty({ children }: { readonly children: ReactNode }) {

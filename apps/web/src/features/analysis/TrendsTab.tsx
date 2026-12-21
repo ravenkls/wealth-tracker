@@ -118,7 +118,7 @@ export function TrendsTab({
         </Section>
       </Box>
 
-      <Box sx={{ mb: 2.5 }}>
+      <Box>
         <Section
           title="Spending mix"
           subtitle={
@@ -167,7 +167,7 @@ export function TrendsTab({
         </Section>
       </Box>
 
-      <Box sx={{ mb: 2.5 }}>
+      <Box>
         <Section
           title="Category heatmap"
           subtitle="Each row is shaded against its own busiest month, so seasonal patterns stand out"
@@ -201,14 +201,9 @@ function Heatmap({
   const rows = [...analysis.categories]
     .filter((category) => category.total > 0)
     .sort((a, b) => b.total - a.total);
-  if (!rows.length)
-    return (
-      <Box sx={{ px: 2.5, pb: 2.5 }}>
-        <Muted>No outgoings in this range.</Muted>
-      </Box>
-    );
+  if (!rows.length) return <Muted>No outgoings in this range.</Muted>;
   return (
-    <TableContainer sx={{ px: { xs: 2, sm: 2.5 }, pb: 1 }}>
+    <TableContainer sx={{ pb: 1 }}>
       <Table size="small" aria-label="Category spending by month" sx={{ minWidth: 640 }}>
         <TableHead>
           <TableRow>
@@ -322,7 +317,7 @@ function BudgetHistory({
       subtitle="How each linked budget category finished every month"
       flush
     >
-      <TableContainer sx={{ px: { xs: 2, sm: 2.5 }, pb: 1 }}>
+      <TableContainer sx={{ pb: 1 }}>
         <Table size="small" aria-label="Budget results by month" sx={{ minWidth: 640 }}>
           <TableHead>
             <TableRow>

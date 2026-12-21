@@ -27,12 +27,13 @@ export function AccountsPage({ data }: { readonly data: AppData }) {
   return (
     <>
       <PageHeading title="Accounts" />
-      <AccountCharts data={data} />
-      <ConnectionsPanel
-        data={data}
-        onAddManual={() => setEditing("new")}
-        onEditManual={setEditing}
-      />
+      <AccountCharts data={data}>
+        <ConnectionsPanel
+          data={data}
+          onAddManual={() => setEditing("new")}
+          onEditManual={setEditing}
+        />
+      </AccountCharts>
       {editing && (
         <AccountDialog
           account={editing === "new" ? null : editing}

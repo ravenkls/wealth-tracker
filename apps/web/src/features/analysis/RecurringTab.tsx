@@ -1,4 +1,4 @@
-import { Box, Chip, Paper, Stack, Typography } from "@mui/material";
+import { Box, Chip, Stack, Typography } from "@mui/material";
 import { DataTable } from "../../components/table/DataTable";
 import type { AppData } from "../../lib/data";
 import { categoryColour } from "./categoryColours";
@@ -6,7 +6,7 @@ import { CategoryDot } from "./CategoryPill";
 import type { Analysis } from "./ledgerModel";
 import type { RecurringPayment } from "./recurring";
 import { formatDate } from "./highlights";
-import { MerchantLink, Muted, Section, Sparkline, StatTile } from "./parts";
+import { MerchantLink, Muted, Section, Sparkline, StatRow, StatTile } from "./parts";
 
 const statuses = {
   active: { label: "Active", colour: "success" },
@@ -40,58 +40,51 @@ export function RecurringTab({
   const usualOut = analysis.baselineAverage?.moneyOut ?? null;
   return (
     <>
-      <Paper variant="outlined" sx={{ mb: 2.5, overflow: "hidden" }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" },
-          }}
-        >
-          <StatTile
-            label="Committed each month"
-            explanation="Monthly equivalent of every regular outgoing payment that's still active."
-            value={money(monthly)}
-            footer={
-              <Muted>
-                {usualOut
-                  ? `${Math.round((monthly / usualOut) * 100)}% of usual spending`
-                  : `${live.length} payments`}
-              </Muted>
-            }
-          />
-          <StatTile
-            label="Committed each year"
-            explanation="Annual cost of active regular outgoing payments."
-            value={money(monthly * 12)}
-            footer={<Muted>{live.length} active regular payments</Muted>}
-          />
-          <StatTile
-            label="Regular income"
-            explanation="Monthly equivalent of incoming payments that arrive on a regular schedule, like salary."
-            value={money(monthlyIncome)}
-            colour="success.main"
-            footer={
-              <Muted>
-                {monthlyIncome
-                  ? `${money(monthlyIncome - monthly)} left after commitments`
-                  : "None detected"}
-              </Muted>
-            }
-          />
-          <StatTile
-            label="Price rises"
-            explanation="Active regular payments whose latest amount is higher than the one before."
-            value={rises.length.toLocaleString()}
-            footer={
-              <Muted>
-                {rises.length
-                  ? `+${money(rises.reduce((sum, payment) => sum + payment.annual - (payment.priceChange!.from * payment.annual) / payment.amount, 0))} a year`
-                  : "No increases spotted"}
-              </Muted>
-            }
-          />
-        </Box>
-      </Paper>
+      <StatRow columns={{ md: 4 }}>
+        <StatTile
+          label="Committed each month"
+          explanation="Monthly equivalent of every regular outgoing payment that's still active."
+          value={money(monthly)}
+          footer={
+            <Muted>
+              {usualOut
+                ? `${Math.round((monthly / usualOut) * 100)}% of usual spending`
+                : `${live.length} payments`}
+            </Muted>
+          }
+        />
+        <StatTile
+          label="Committed each year"
+          explanation="Annual cost of active regular outgoing payments."
+          value={money(monthly * 12)}
+          footer={<Muted>{live.length} active regular payments</Muted>}
+        />
+        <StatTile
+          label="Regular income"
+          explanation="Monthly equivalent of incoming payments that arrive on a regular schedule, like salary."
+          value={money(monthlyIncome)}
+          colour="success.main"
+          footer={
+            <Muted>
+              {monthlyIncome
+                ? `${money(monthlyIncome - monthly)} left after commitments`
+                : "None detected"}
+            </Muted>
+          }
+        />
+        <StatTile
+          label="Price rises"
+          explanation="Active regular payments whose latest amount is higher than the one before."
+          value={rises.length.toLocaleString()}
+          footer={
+            <Muted>
+              {rises.length
+                ? `+${money(rises.reduce((sum, payment) => sum + payment.annual - (payment.priceChange!.from * payment.annual) / payment.amount, 0))} a year`
+                : "No increases spotted"}
+            </Muted>
+          }
+        />
+      </StatRow>
       {!recurring.length ? (
         <Section title="Regular payments">
           <Muted>

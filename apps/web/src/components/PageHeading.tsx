@@ -20,7 +20,8 @@ export function PageHeading({
         alignItems: "center",
         gap: 2,
         flexWrap: "wrap",
-        mb: 4,
+        minHeight: 44,
+        mb: { xs: 3.5, md: 5 },
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
@@ -29,7 +30,7 @@ export function PageHeading({
             <Icon name="back" size={20} width={2} />
           </IconButton>
         )}
-        <Typography component="h1" sx={{ fontSize: 24, fontWeight: 600, letterSpacing: "-.6px" }}>
+        <Typography component="h1" sx={{ fontSize: 26, fontWeight: 650, letterSpacing: "-.7px" }}>
           {title}
         </Typography>
       </Box>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Alert, Box, IconButton, LinearProgress, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, IconButton, LinearProgress, Stack, Typography } from "@mui/material";
 import { Icon } from "../../components/Icon";
 import { backgroundApi } from "../../lib/api";
 import { errorMessage } from "../../lib/data";
@@ -52,22 +52,17 @@ export function TransactionsTab({
     countsAs: row.countsAs,
   }));
   return (
-    <Paper
-      variant="outlined"
-      component="section"
-      aria-label="Transactions"
-      sx={{ overflow: "hidden" }}
-    >
+    <Box component="section" aria-label="Transactions">
       <Stack
         direction="row"
         useFlexGap
-        sx={{ p: { xs: 2, sm: 2.5 }, pb: 1.5, gap: 1, alignItems: "center", flexWrap: "wrap" }}
+        sx={{ pb: 1.5, gap: 1, alignItems: "center", flexWrap: "wrap" }}
       >
         <Box sx={{ flex: 1, minWidth: 220 }}>
-          <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600 }}>
+          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}>
             Transactions
           </Typography>
-          <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5 }}>
+          <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5, maxWidth: 760 }}>
             Change a category, exclude a payment or create a rule from any row. Excluded
             transactions are left out of every chart and total. Saved and ignored ones follow what
             their category counts as.
@@ -106,10 +101,7 @@ export function TransactionsTab({
         aria-hidden
         sx={{ height: 2, visibility: transactions.isFetching ? "visible" : "hidden" }}
       />
-      <Box
-        sx={{ p: { xs: 2, sm: 2.5 }, pt: 2 }}
-        aria-busy={transactions.isPending || transactions.isPlaceholderData}
-      >
+      <Box sx={{ pt: 2 }} aria-busy={transactions.isPending || transactions.isPlaceholderData}>
         {transactions.isError && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {errorMessage(transactions.error)}
@@ -122,6 +114,6 @@ export function TransactionsTab({
           empty={transactions.isPending ? "Loading transactions…" : "No transactions this month."}
         />
       </Box>
-    </Paper>
+    </Box>
   );
 }

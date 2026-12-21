@@ -1,6 +1,6 @@
 import { FormControlLabel, Switch } from "@mui/material";
 
-// A labelled switch in a pill, for a choice that changes the figures beside it.
+// A labelled switch, for a choice that changes the figures beside it.
 export function SwitchPill({
   label,
   checked,
@@ -27,14 +27,10 @@ export function SwitchPill({
       slotProps={{ typography: { sx: { fontSize: 13, fontWeight: 550, whiteSpace: "nowrap" } } }}
       sx={{
         m: 0,
-        gap: 0.75,
-        pl: 1.5,
-        pr: 0.75,
+        gap: 0.5,
         minHeight: 40,
-        border: 1,
-        borderColor: "divider",
-        borderRadius: 999,
         flexShrink: 0,
+        color: checked ? "text.primary" : "text.secondary",
       }}
     />
   );

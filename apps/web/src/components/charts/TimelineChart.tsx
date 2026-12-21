@@ -1,5 +1,7 @@
+import { useId } from "react";
 import { Box, Stack, Typography } from "@mui/material";
 import {
+  Area,
   Bar,
   CartesianGrid,
   Cell,
@@ -18,7 +20,7 @@ export interface ChartSeries {
   key: string;
   name: string;
   color: string;
-  type: "bar" | "line";
+  type: "bar" | "line" | "area";
   stack?: string;
   signed?: boolean;
   dashed?: boolean;
@@ -33,6 +35,7 @@ export function TimelineChart({
   detailKey = "detail",
   empty = "No recorded values in this range.",
   height = 280,
+  zoom = false,
 }: {
   readonly points: TimePoint[];
   readonly currency?: string;
@@ -43,7 +46,10 @@ export function TimelineChart({
   readonly detailKey?: string;
   readonly empty?: string;
   readonly height?: number;
+  // Fit the axis to the values instead of starting it at zero, for a total that only drifts.
+  readonly zoom?: boolean;
 }) {
+  const fillId = useId();
   if (!points.some((point) => series.some((item) => typeof point[item.key] === "number")))
     return <ChartEmpty>{empty}</ChartEmpty>;
   return (
@@ -56,6 +62,16 @@ export function TimelineChart({
             margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
             accessibilityLayer
           >
+            <defs>
+              {series
+                .filter((item) => item.type === "area")
+                .map((item) => (
+                  <linearGradient key={item.key} id={fillId + item.key} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={item.color} stopOpacity={0.2} />
+                    <stop offset="100%" stopColor={item.color} stopOpacity={0.01} />
+                  </linearGradient>
+                ))}
+            </defs>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5" />
             <XAxis
               dataKey="label"
@@ -74,8 +90,9 @@ export function TimelineChart({
               axisLine={false}
               tickLine={false}
               width={65}
+              {...(zoom ? { domain: ["auto", "auto"] as const } : {})}
             />
-            <ReferenceLine y={0} stroke="var(--chart-muted)" />
+            {!zoom && <ReferenceLine y={0} stroke="var(--chart-muted)" />}
             <Tooltip
               formatter={(value, name) => [
                 percent ? Number(value).toFixed(1) + "%" : chartMoney(Number(value), currency),
@@ -96,7 +113,7 @@ export function TimelineChart({
                   dataKey={item.key}
                   fill={item.color}
                   {...(item.stack
-                    ? { stackId: item.stack, stroke: "var(--chart-surface)", strokeWidth: 1.5 }
+                    ? { stackId: item.stack, stroke: "var(--paper-bg)", strokeWidth: 1.5 }
                     : { radius: [4, 4, 0, 0] as [number, number, number, number] })}
                   maxBarSize={28}
                   isAnimationActive={false}
@@ -109,6 +126,25 @@ export function TimelineChart({
                       />
                     ))}
                 </Bar>
+              ) : item.type === "area" ? (
+                <Area
+                  key={item.key}
+                  name={item.name}
+                  dataKey={item.key}
+                  type="linear"
+                  stroke={item.color}
+                  strokeWidth={2.25}
+                  fill={`url(#${fillId + item.key})`}
+                  dot={false}
+                  activeDot={{
+                    r: 4.5,
+                    fill: item.color,
+                    stroke: "var(--paper-bg)",
+                    strokeWidth: 2.5,
+                  }}
+                  connectNulls
+                  isAnimationActive={false}
+                />
               ) : (
                 <Line
                   key={item.key}

@@ -7,12 +7,15 @@ import {
   IconButton,
   Menu,
   MenuItem,
-  Paper,
   Stack,
   SvgIcon,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
+import { SectionTitle, sectionRule } from "../../components/open";
+import { AccountTile, AddAccountTile, tileGrid } from "./AccountTiles";
 import { Icon } from "../../components/Icon";
 import { RenameAccountDialog } from "./RenameAccountDialog";
 import { formatGbp, type ManualAccount } from "@wealth/domain";
@@ -25,6 +28,8 @@ import { useTableSave } from "../../components/table/useTableSave";
 import { api } from "../../lib/api";
 import type { AppData } from "../../lib/data";
 
+const viewKey = "wealth.accounts.view";
+
 export function ConnectionsPanel({
   data,
   onAddManual,
@@ -35,6 +40,10 @@ export function ConnectionsPanel({
   readonly onEditManual: (account: ManualAccount) => void;
 }) {
   const [showArchived, setShowArchived] = useState(false);
+  // Tiles to look at, the table to sort, group and reorder. The choice stays on this device.
+  const [view, setView] = useState<"tiles" | "table">(() =>
+    localStorage.getItem(viewKey) === "table" ? "table" : "tiles",
+  );
   const [renaming, setRenaming] = useState<ManualAccount | null>(null);
   const saving = useTableSave();
   const [enduteConnect, setEnduteConnect] = useState(false);
@@ -63,43 +72,54 @@ export function ConnectionsPanel({
     ...bankRows(data.bankConnections, data.accounts),
     ...manualRows(data.accounts, data.snapshots, showArchived),
   ];
+  // Tiles keep the order the table was dragged into.
+  const order = data.preferences.find((item) => item.id === "connections")?.preferences.rowOrder;
+  const ranks = new Map((order ?? []).map((id, index) => [id, index]));
+  const tiles = [...rows].sort(
+    (a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity),
+  );
+  const active = rows.filter((row) => !row.manual?.archived).length;
+  const archived = data.accounts.filter((account) => account.archived).length;
+  const openRow = (row: ConnectionRow) => {
+    if (row.manual) onEditManual(row.manual);
+    else if (row.trading) setTradingId(row.trading.id);
+    else if (row.bankId) setMonzoId(row.bankId);
+  };
   return (
     <>
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
-        <Stack
-          direction="row"
-          sx={{
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 2,
-            mb: 2,
-          }}
+      <Box component="section" aria-label="Your accounts" sx={sectionRule}>
+        <SectionTitle
+          title="Your accounts"
+          detail={`${active} active${archived ? ` · ${archived} archived` : ""}`}
         >
-          <Typography component="h2" sx={{ fontWeight: 550, fontSize: 17 }}>
-            Tracked accounts
-          </Typography>
-          <Stack direction="row" spacing={1}>
-            {data.accounts.some((account) => account.archived) && (
+          <Stack
+            direction="row"
+            useFlexGap
+            sx={{ alignItems: "center", flexWrap: "wrap", gap: "8px 12px" }}
+          >
+            {archived > 0 && (
               <Button size="small" onClick={() => setShowArchived((value) => !value)}>
                 {showArchived ? "Hide archived" : "Show archived"}
               </Button>
             )}
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={view}
+              aria-label="Show accounts as"
+              onChange={(_, next: typeof view | null) => {
+                if (!next) return;
+                setView(next);
+                localStorage.setItem(viewKey, next);
+              }}
+            >
+              <ToggleButton value="tiles">Tiles</ToggleButton>
+              <ToggleButton value="table">Table</ToggleButton>
+            </ToggleButtonGroup>
             <Button
               id="connect-account-button"
               variant="outlined"
-              endIcon={
-                <SvgIcon>
-                  <path
-                    d="m7 10 5 5 5-5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </SvgIcon>
-              }
+              startIcon={<Icon name="plus" size={15} width={2.2} />}
               aria-haspopup="menu"
               aria-controls={connectAnchor ? "connect-account-menu" : undefined}
               aria-expanded={!!connectAnchor}
@@ -108,7 +128,7 @@ export function ConnectionsPanel({
               Add account
             </Button>
           </Stack>
-        </Stack>
+        </SectionTitle>
         {callbackError && (
           <Alert
             severity="error"
@@ -123,138 +143,157 @@ export function ConnectionsPanel({
           </Alert>
         )}
         {saving.status}
-        <DataTable
-          id="connections"
-          label="Tracked accounts"
-          data={data}
-          rows={rows}
-          rowId={(row) => row.id}
-          reorder
-          disabled={saving.disabled}
-          columns={[
-            {
-              id: "name",
-              label: "Account",
-              value: (row) => row.name,
-              render: (row) => (
-                <Box sx={{ minWidth: 0 }}>
-                  <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-                    <Typography sx={{ fontSize: 14 }}>{row.name}</Typography>
-                    {row.warning && (
-                      <Tooltip title={row.warning}>
-                        <IconButton
-                          size="small"
-                          aria-label={`Warning: ${row.warning}`}
-                          sx={{ p: 0.25, color: "warning.main" }}
-                        >
-                          <Icon name="warning" size={16} />
-                        </IconButton>
-                      </Tooltip>
+        {view === "tiles" ? (
+          <Box component="ul" aria-label="Tracked accounts" sx={tileGrid}>
+            {tiles.map((row) => (
+              <AccountTile
+                key={row.id}
+                row={row}
+                snapshots={data.snapshots}
+                currentMonth={data.currentMonth}
+                disabled={saving.disabled}
+                onOpen={() => openRow(row)}
+                onMenu={(anchor) => setRowMenu({ anchor, row })}
+              />
+            ))}
+            <AddAccountTile onClick={setConnectAnchor} />
+          </Box>
+        ) : (
+          <DataTable
+            id="connections"
+            label="Tracked accounts"
+            data={data}
+            rows={rows}
+            rowId={(row) => row.id}
+            reorder
+            disabled={saving.disabled}
+            columns={[
+              {
+                id: "name",
+                label: "Account",
+                value: (row) => row.name,
+                render: (row) => (
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+                      <Typography sx={{ fontSize: 14 }}>{row.name}</Typography>
+                      {row.warning && (
+                        <Tooltip title={row.warning}>
+                          <IconButton
+                            size="small"
+                            aria-label={`Warning: ${row.warning}`}
+                            sx={{ p: 0.25, color: "warning.main" }}
+                          >
+                            <Icon name="warning" size={16} />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </Stack>
+                    {row.detail && (
+                      <Typography
+                        color="text.secondary"
+                        sx={{ fontSize: 12, maxWidth: 280, whiteSpace: "normal" }}
+                      >
+                        {row.detail}
+                      </Typography>
                     )}
-                  </Stack>
-                  {row.detail && (
-                    <Typography
-                      color="text.secondary"
-                      sx={{ fontSize: 12, maxWidth: 280, whiteSpace: "normal" }}
-                    >
-                      {row.detail}
-                    </Typography>
-                  )}
-                </Box>
-              ),
-            },
-            { id: "provider", label: "Provider", groupable: true, value: (row) => row.provider },
-            { id: "type", label: "Type", groupable: true, value: (row) => row.type },
-            {
-              id: "value",
-              mobile: "value",
-              label: "Value",
-              align: "right",
-              value: (row) => row.total,
-              aggregate: (items) => {
-                const balances = items.filter((row) => row.type !== "Connection");
-                return balances.length ? moneyGroupTotal(balances, (row) => row.total) : "—";
+                  </Box>
+                ),
               },
-              render: (row) => (row.total === null ? "—" : formatGbp(row.total)),
-            },
-            {
-              id: "valued",
-              mobile: "hidden",
-              label: "Last updated",
-              value: (row) => row.fetchedAt,
-              render: (row) =>
-                row.fetchedAt
-                  ? new Date(row.fetchedAt).toLocaleString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "—",
-            },
-            {
-              id: "history",
-              label: "Cash history",
-              value: (row) =>
-                row.trading
-                  ? (row.trading.history.error ??
-                    (row.trading.history.completedAt ? "Up to date" : "Reading…"))
-                  : "—",
-              render: (row) => (
-                <Typography
-                  sx={{ fontSize: 12, maxWidth: 240, whiteSpace: "normal" }}
-                  color={row.trading?.history.error ? "warning.main" : "text.secondary"}
-                >
-                  {row.trading
+              { id: "provider", label: "Provider", groupable: true, value: (row) => row.provider },
+              { id: "type", label: "Type", groupable: true, value: (row) => row.type },
+              {
+                id: "value",
+                mobile: "value",
+                label: "Value",
+                align: "right",
+                value: (row) => row.total,
+                aggregate: (items) => {
+                  const balances = items.filter((row) => row.type !== "Connection");
+                  return balances.length ? moneyGroupTotal(balances, (row) => row.total) : "—";
+                },
+                render: (row) => (row.total === null ? "—" : formatGbp(row.total)),
+              },
+              {
+                id: "valued",
+                mobile: "hidden",
+                label: "Last updated",
+                value: (row) => row.fetchedAt,
+                render: (row) =>
+                  row.fetchedAt
+                    ? new Date(row.fetchedAt).toLocaleString("en-GB", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "—",
+              },
+              {
+                id: "history",
+                label: "Cash history",
+                value: (row) =>
+                  row.trading
                     ? (row.trading.history.error ??
                       (row.trading.history.completedAt ? "Up to date" : "Reading…"))
-                    : "—"}
-                </Typography>
-              ),
-            },
-            {
-              id: "status",
-              label: "Status",
-              groupable: true,
-              value: (row) => {
-                if (row.manual?.archived) return "Archived";
-                if (row.manual?.automation) return "Unsynced";
-                if (row.trading?.disconnected) return "Disconnected";
-                const status = data.bankConnections.find(
-                  (connection) => connection.id === row.bankId,
-                )?.status;
-                if (status === "reconnect") return "Reconnect";
-                if (status === "awaiting-approval") return "Awaiting approval";
-                return "Active";
+                    : "—",
+                render: (row) => (
+                  <Typography
+                    sx={{ fontSize: 12, maxWidth: 240, whiteSpace: "normal" }}
+                    color={row.trading?.history.error ? "warning.main" : "text.secondary"}
+                  >
+                    {row.trading
+                      ? (row.trading.history.error ??
+                        (row.trading.history.completedAt ? "Up to date" : "Reading…"))
+                      : "—"}
+                  </Typography>
+                ),
               },
-            },
-            {
-              id: "actions",
-              label: "Actions",
-              sortable: false,
-              align: "right",
-              value: () => "",
-              render: (row) => (
-                <IconButton
-                  size="small"
-                  disabled={saving.disabled}
-                  aria-label={`Actions for ${row.name}${row.detail ? ` (${row.detail})` : ""}`}
-                  aria-haspopup="menu"
-                  aria-controls={rowMenu?.row.id === row.id ? "connection-actions-menu" : undefined}
-                  aria-expanded={rowMenu?.row.id === row.id}
-                  onClick={(event) => setRowMenu({ anchor: event.currentTarget, row })}
-                >
-                  <SvgIcon fontSize="small">
-                    <circle cx="5" cy="12" r="2" />
-                    <circle cx="12" cy="12" r="2" />
-                    <circle cx="19" cy="12" r="2" />
-                  </SvgIcon>
-                </IconButton>
-              ),
-            },
-          ]}
-        />
-      </Paper>
+              {
+                id: "status",
+                label: "Status",
+                groupable: true,
+                value: (row) => {
+                  if (row.manual?.archived) return "Archived";
+                  if (row.manual?.automation) return "Unsynced";
+                  if (row.trading?.disconnected) return "Disconnected";
+                  const status = data.bankConnections.find(
+                    (connection) => connection.id === row.bankId,
+                  )?.status;
+                  if (status === "reconnect") return "Reconnect";
+                  if (status === "awaiting-approval") return "Awaiting approval";
+                  return "Active";
+                },
+              },
+              {
+                id: "actions",
+                label: "Actions",
+                sortable: false,
+                align: "right",
+                value: () => "",
+                render: (row) => (
+                  <IconButton
+                    size="small"
+                    disabled={saving.disabled}
+                    aria-label={`Actions for ${row.name}${row.detail ? ` (${row.detail})` : ""}`}
+                    aria-haspopup="menu"
+                    aria-controls={
+                      rowMenu?.row.id === row.id ? "connection-actions-menu" : undefined
+                    }
+                    aria-expanded={rowMenu?.row.id === row.id}
+                    onClick={(event) => setRowMenu({ anchor: event.currentTarget, row })}
+                  >
+                    <SvgIcon fontSize="small">
+                      <circle cx="5" cy="12" r="2" />
+                      <circle cx="12" cy="12" r="2" />
+                      <circle cx="19" cy="12" r="2" />
+                    </SvgIcon>
+                  </IconButton>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Box>
       <Menu
         id="connect-account-menu"
         anchorEl={connectAnchor}

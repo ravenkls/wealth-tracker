@@ -31,44 +31,40 @@ export function UpdatePrompt({
     <ButtonBase
       onClick={onRecord}
       sx={{
-        mb: 2.5,
-        width: "100%",
         display: "flex",
         alignItems: "center",
-        gap: 1.75,
+        gap: 1.25,
         textAlign: "left",
-        px: { xs: 2, sm: 2.5 },
-        py: 1.75,
-        borderRadius: "20px",
+        minHeight: 44,
+        maxWidth: "100%",
+        width: { xs: "100%", sm: "auto" },
+        pl: 2,
+        pr: 1.25,
+        py: 0.75,
+        borderRadius: "22px",
         border: 1,
-        borderColor: "var(--app-accent)",
-        bgcolor: "var(--app-accent-soft)",
+        borderColor: "divider",
+        bgcolor: "background.paper",
+        fontSize: 13.5,
+        transition: "border-color .15s",
+        "&:hover": { borderColor: "var(--app-accent)" },
         "&:focus-visible": { outline: "2px solid var(--app-accent)", outlineOffset: 2 },
       }}
     >
-      <Box
-        aria-hidden
-        sx={{
-          width: 40,
-          height: 40,
-          borderRadius: "50%",
-          display: "grid",
-          placeItems: "center",
-          flexShrink: 0,
-          bgcolor: "var(--app-accent)",
-          color: "var(--app-on-accent)",
-        }}
-      >
-        <Icon name="edit" size={20} />
+      <Box aria-hidden sx={{ color: "primary.main", display: "grid", flexShrink: 0 }}>
+        <Icon name="edit" size={16} width={1.8} />
       </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Update {month} balances</Typography>
-        <Typography color="text.secondary" sx={{ fontSize: 12.5, mt: 0.25 }}>
+      <Typography component="span" sx={{ flex: 1, minWidth: 0, fontSize: 13.5 }}>
+        <Box component="span" sx={{ fontWeight: 600 }}>
+          Update {month} balances
+        </Box>
+        <Box component="span" sx={{ color: "text.secondary" }}>
+          {" · "}
           {detail}
-        </Typography>
-      </Box>
+        </Box>
+      </Typography>
       <Box aria-hidden sx={{ color: "text.secondary", display: "grid", flexShrink: 0 }}>
-        <Icon name="chevron" size={18} />
+        <Icon name="chevron" size={16} />
       </Box>
     </ButtonBase>
   );

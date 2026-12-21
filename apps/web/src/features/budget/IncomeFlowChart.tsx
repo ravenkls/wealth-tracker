@@ -49,7 +49,7 @@ function FlowNode({
         fill="var(--chart-text)"
         fontSize={12}
         paintOrder="stroke"
-        stroke="var(--chart-surface)"
+        stroke="var(--paper-bg)"
         strokeWidth={4}
         strokeLinejoin="round"
       >

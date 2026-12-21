@@ -1,4 +1,4 @@
-import { Alert, Box, Chip, Paper, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Chip, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
 import {
   formatGbp,
   month,
@@ -35,27 +35,25 @@ export function BudgetTracking({
   const ready = !!tracking;
   const unlinked = draft?.categories.filter((category) => category.status === "unlinked") ?? [];
   return (
-    <Paper
-      variant="outlined"
+    <Box
       component="section"
       aria-label="Budget tracking"
       aria-busy={!!draft?.tracked && !ready && !error}
-      sx={{ mb: 3, overflow: "hidden" }}
     >
       <Stack
         direction={{ xs: "column", sm: "row" }}
         sx={{
-          p: { xs: 2, sm: 2.5 },
+          mb: 3,
           gap: 2,
           justifyContent: "space-between",
           alignItems: { sm: "center" },
         }}
       >
         <Box>
-          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}>
             Budget tracking
           </Typography>
-          <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5 }}>
+          <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
             Spending in your linked categories against this month’s budget.
           </Typography>
         </Box>
@@ -100,7 +98,7 @@ export function BudgetTracking({
           </Stack>
         )}
       </Stack>
-      <Box sx={{ borderTop: 1, borderColor: "divider", p: { xs: 2, sm: 2.5 } }}>
+      <Box>
         {!draft?.categories.length ? (
           <Typography color="text.secondary" sx={{ fontSize: 13 }}>
             Give your budget’s monthly expenses categories to track spending against them.
@@ -117,7 +115,9 @@ export function BudgetTracking({
             sx={{
               display: "grid",
               gridTemplateColumns: { xs: "minmax(0,1fr)", md: "repeat(2,minmax(0,1fr))" },
-              gap: 2.5,
+              columnGap: 7,
+              // Rows ruled apart, as a list on the page rather than tiles in a box.
+              "& > *": { py: 1.75, borderTop: 1, borderColor: "divider" },
             }}
           >
             {(tracking ?? draft).categories
@@ -137,7 +137,7 @@ export function BudgetTracking({
           </Typography>
         )}
       </Box>
-    </Paper>
+    </Box>
   );
 }
 function TrackedRow({ category }: { readonly category: TrackedCategory }) {

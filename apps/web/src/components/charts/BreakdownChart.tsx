@@ -50,7 +50,7 @@ export function BreakdownChart({
                 nameKey="name"
                 innerRadius="58%"
                 outerRadius="86%"
-                stroke="var(--chart-surface)"
+                stroke="var(--paper-bg)"
                 strokeWidth={3}
                 isAnimationActive={false}
               >

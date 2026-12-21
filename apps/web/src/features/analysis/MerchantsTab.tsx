@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Box, Chip, InputAdornment, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Box, Chip, InputAdornment, Stack, TextField, Typography } from "@mui/material";
 import { DataTable } from "../../components/table/DataTable";
 import type { AppData } from "../../lib/data";
 import { categoryColour, categoryPillStyles } from "./categoryColours";
 import { CategoryDot } from "./CategoryPill";
 import type { Analysis } from "./ledgerModel";
 import { formatDate } from "./highlights";
-import { MerchantLink, Muted, Sparkline, StatTile } from "./parts";
+import { MerchantLink, Muted, Sparkline, StatRow, StatTile } from "./parts";
 
 export function MerchantsTab({
   analysis,
@@ -42,13 +42,8 @@ export function MerchantsTab({
   const coveredMonths = analysis.months.filter((flow) => flow.covered).length;
   return (
     <>
-      <Paper variant="outlined" sx={{ mb: 2.5, overflow: "hidden" }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" },
-          }}
-        >
+      <Box>
+        <StatRow columns={{ md: 4 }}>
           <StatTile
             label="Merchants this month"
             explanation="Distinct merchants you paid in the selected month."
@@ -83,10 +78,10 @@ export function MerchantsTab({
             value={`${Math.round(topShare * 100)}%`}
             footer={<Muted>{thisMonth[0]?.name ?? "—"}</Muted>}
           />
-        </Box>
+        </StatRow>
         {!!fresh.length && (
-          <Box sx={{ borderTop: 1, borderColor: "divider", p: { xs: 2, sm: 2.5 } }}>
-            <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
+          <Box sx={{ mt: 3.5 }}>
+            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.25 }}>
               First time this month
             </Typography>
             <Stack direction="row" useFlexGap sx={{ gap: 0.75, flexWrap: "wrap" }}>
@@ -104,120 +99,122 @@ export function MerchantsTab({
             </Stack>
           </Box>
         )}
-      </Paper>
-      <TextField
-        size="small"
-        label="Search merchants or categories"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        sx={{ mb: 1.5, width: { xs: "100%", sm: 320 } }}
-        slotProps={{
-          input: { endAdornment: <InputAdornment position="end">{rows.length}</InputAdornment> },
-        }}
-      />
-      <DataTable
-        id="merchants"
-        label="Merchants"
-        data={data}
-        rows={rows}
-        rowId={(row) => row.key}
-        columns={[
-          {
-            id: "merchant",
-            label: "Merchant",
-            minWidth: 200,
-            value: (row) => row.name,
-            render: (row) => (
-              <Stack
-                direction="row"
-                sx={{ alignItems: "center", gap: 1, minWidth: 0, maxWidth: 260 }}
-              >
-                <MerchantLink name={row.name} onClick={() => onMerchant(row.name)} />
-                {row.isNew && (
-                  <Typography sx={{ fontSize: 10, fontWeight: 600, color: "primary.main" }}>
-                    NEW
-                  </Typography>
-                )}
-              </Stack>
-            ),
-          },
-          {
-            id: "category",
-            mobile: "meta",
-            label: "Category",
-            minWidth: 150,
-            groupable: true,
-            value: (row) => analysis.names.get(row.categoryId) ?? "Uncategorised",
-            render: (row) => (
-              <Stack direction="row" sx={{ alignItems: "center" }}>
-                <CategoryDot id={row.categoryId} />
-                {analysis.names.get(row.categoryId) ?? "Uncategorised"}
-              </Stack>
-            ),
-          },
-          {
-            id: "month",
-            label: "This month",
-            align: "right",
-            value: (row) => row.spent,
-            render: (row) => (row.spent ? money(row.spent) : "—"),
-          },
-          {
-            id: "total",
-            mobile: "value",
-            label: "Total",
-            align: "right",
-            value: (row) => row.total,
-            render: (row) => <Box sx={{ fontWeight: 600 }}>{money(row.total)}</Box>,
-          },
-          {
-            id: "visits",
-            mobile: "hidden",
-            label: "Payments",
-            align: "right",
-            value: (row) => row.count,
-          },
-          {
-            id: "average",
-            label: "Avg payment",
-            align: "right",
-            value: (row) => row.average,
-            render: (row) => money(row.average),
-          },
-          {
-            id: "months",
-            mobile: "hidden",
-            label: "Months",
-            align: "right",
-            value: (row) => row.monthCount,
-            render: (row) => `${row.monthCount}/${coveredMonths}`,
-          },
-          {
-            id: "last",
-            label: "Last paid",
-            align: "right",
-            value: (row) => row.last,
-            render: (row) => formatDate(row.last, true),
-          },
-          {
-            id: "trend",
-            mobile: "hidden",
-            label: "Trend",
-            sortable: false,
-            value: () => null,
-            render: (row) => (
-              <Sparkline
-                values={row.series.map((value, index) =>
-                  analysis.months[index]!.covered ? value : null,
-                )}
-                colour={categoryColour(row.categoryId)}
-                width={84}
-                height={22}
-              />
-            ),
-          },
-        ]}
-      />
+      </Box>
+      <Box>
+        <TextField
+          size="small"
+          label="Search merchants or categories"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          sx={{ mb: 1.5, width: { xs: "100%", sm: 320 } }}
+          slotProps={{
+            input: { endAdornment: <InputAdornment position="end">{rows.length}</InputAdornment> },
+          }}
+        />
+        <DataTable
+          id="merchants"
+          label="Merchants"
+          data={data}
+          rows={rows}
+          rowId={(row) => row.key}
+          columns={[
+            {
+              id: "merchant",
+              label: "Merchant",
+              minWidth: 200,
+              value: (row) => row.name,
+              render: (row) => (
+                <Stack
+                  direction="row"
+                  sx={{ alignItems: "center", gap: 1, minWidth: 0, maxWidth: 260 }}
+                >
+                  <MerchantLink name={row.name} onClick={() => onMerchant(row.name)} />
+                  {row.isNew && (
+                    <Typography sx={{ fontSize: 10, fontWeight: 600, color: "primary.main" }}>
+                      NEW
+                    </Typography>
+                  )}
+                </Stack>
+              ),
+            },
+            {
+              id: "category",
+              mobile: "meta",
+              label: "Category",
+              minWidth: 150,
+              groupable: true,
+              value: (row) => analysis.names.get(row.categoryId) ?? "Uncategorised",
+              render: (row) => (
+                <Stack direction="row" sx={{ alignItems: "center" }}>
+                  <CategoryDot id={row.categoryId} />
+                  {analysis.names.get(row.categoryId) ?? "Uncategorised"}
+                </Stack>
+              ),
+            },
+            {
+              id: "month",
+              label: "This month",
+              align: "right",
+              value: (row) => row.spent,
+              render: (row) => (row.spent ? money(row.spent) : "—"),
+            },
+            {
+              id: "total",
+              mobile: "value",
+              label: "Total",
+              align: "right",
+              value: (row) => row.total,
+              render: (row) => <Box sx={{ fontWeight: 600 }}>{money(row.total)}</Box>,
+            },
+            {
+              id: "visits",
+              mobile: "hidden",
+              label: "Payments",
+              align: "right",
+              value: (row) => row.count,
+            },
+            {
+              id: "average",
+              label: "Avg payment",
+              align: "right",
+              value: (row) => row.average,
+              render: (row) => money(row.average),
+            },
+            {
+              id: "months",
+              mobile: "hidden",
+              label: "Months",
+              align: "right",
+              value: (row) => row.monthCount,
+              render: (row) => `${row.monthCount}/${coveredMonths}`,
+            },
+            {
+              id: "last",
+              label: "Last paid",
+              align: "right",
+              value: (row) => row.last,
+              render: (row) => formatDate(row.last, true),
+            },
+            {
+              id: "trend",
+              mobile: "hidden",
+              label: "Trend",
+              sortable: false,
+              value: () => null,
+              render: (row) => (
+                <Sparkline
+                  values={row.series.map((value, index) =>
+                    analysis.months[index]!.covered ? value : null,
+                  )}
+                  colour={categoryColour(row.categoryId)}
+                  width={84}
+                  height={22}
+                />
+              ),
+            },
+          ]}
+        />
+      </Box>
     </>
   );
 }

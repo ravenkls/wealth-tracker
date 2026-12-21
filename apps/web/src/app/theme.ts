@@ -30,6 +30,7 @@ function createAppTheme(mode: ThemeMode) {
   const positive = dark ? "#7be3a4" : "#0f6b4f";
   const negative = dark ? "#ff9d97" : "#b8433b";
   const warning = dark ? "#f0c36d" : "#8a5a00";
+  const selectedFill = dark ? "#ffffff14" : "#17201c12";
   const soft = (colour: string, amount: number) =>
     `color-mix(in srgb, ${colour} ${amount}%, transparent)`;
   const seriesVariables = Object.fromEntries([
@@ -47,10 +48,7 @@ function createAppTheme(mode: ThemeMode) {
       warning: { main: warning },
       error: { main: negative },
       info: { main: dark ? "#8fc2f7" : "#1f62ad" },
-      action: {
-        hover: dark ? "#ffffff0d" : "#17201c0a",
-        selected: dark ? "#ffffff14" : "#17201c12",
-      },
+      action: { hover: dark ? "#ffffff0d" : "#17201c0a", selected: selectedFill },
     },
     typography: {
       fontFamily:
@@ -75,7 +73,10 @@ function createAppTheme(mode: ThemeMode) {
             "--app-surface": surface,
             "--app-raised": raised,
             "--app-key": key,
-            "--app-sidebar": dark ? "#0a0b0c" : "#ffffff",
+            // The sidebar is part of the page, not a panel beside it.
+            "--app-sidebar": background,
+            // What a chart or table is drawn on: the page, until a panel says otherwise.
+            "--paper-bg": background,
             "--app-inset": inset,
             "--app-line": divider,
             "--app-line-strong": border,
@@ -119,9 +120,9 @@ function createAppTheme(mode: ThemeMode) {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: {
-            borderRadius: 12,
+            borderRadius: 999,
             minHeight: 40,
-            paddingInline: 16,
+            paddingInline: 18,
             "@media (pointer: coarse)": { minHeight: 44 },
           },
           sizeSmall: { minHeight: 34, "@media (pointer: coarse)": { minHeight: 38 } },
@@ -147,11 +148,10 @@ function createAppTheme(mode: ThemeMode) {
       MuiIconButton: { styleOverrides: { root: { color: secondary } } },
       MuiPaper: {
         styleOverrides: {
-          root: { backgroundImage: "none" },
+          root: { backgroundImage: "none", "--paper-bg": surface },
           outlined: {
             borderColor: divider,
             borderRadius: 20,
-            "--paper-bg": surface,
             // An outlined panel inside another is a sub-section, not a second card.
             "& .MuiPaper-outlined": {
               borderRadius: 14,
@@ -208,13 +208,8 @@ function createAppTheme(mode: ThemeMode) {
       MuiListItemText: { styleOverrides: { primary: { fontSize: 14, fontWeight: 550 } } },
       MuiToggleButtonGroup: {
         styleOverrides: {
-          root: {
-            backgroundColor: dark ? surface : inset,
-            padding: 4,
-            border: `1px solid ${divider}`,
-            borderRadius: 12,
-            gap: 3,
-          },
+          // A row of quiet words; only the chosen one has a ground under it.
+          root: { backgroundColor: "transparent", padding: 0, border: 0, borderRadius: 10, gap: 2 },
         },
       },
       MuiToggleButton: {
@@ -227,20 +222,17 @@ function createAppTheme(mode: ThemeMode) {
             fontWeight: 600,
             lineHeight: 1.8,
             color: secondary,
-            "&.Mui-selected": {
-              backgroundColor: raised,
-              color: text,
-              boxShadow: `0 0 0 1px ${border}`,
-            },
-            "&.Mui-selected:hover": { backgroundColor: raised },
+            "&.Mui-selected": { backgroundColor: selectedFill, color: text },
+            "&.Mui-selected:hover": { backgroundColor: selectedFill },
             "@media (pointer: coarse)": { minHeight: 36 },
           },
         },
       },
       MuiTabs: {
         styleOverrides: {
-          root: { minHeight: 44 },
-          indicator: { height: 3, borderRadius: 3 },
+          // Underlined words over a hairline, rather than a bar of buttons.
+          root: { minHeight: 44, boxShadow: `inset 0 -1px 0 ${divider}` },
+          indicator: { height: 2, borderRadius: 2 },
         },
       },
       MuiTab: {

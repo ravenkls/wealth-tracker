@@ -42,6 +42,26 @@ interface AppShellProps {
   readonly onLogout?: () => void;
 }
 
+// The page you are on is said with weight and a dot, not a filled pill.
+const currentMark = {
+  position: "relative",
+  "&.Mui-selected": { bgcolor: "transparent", color: "text.primary" },
+  "&.Mui-selected:hover": { bgcolor: "action.hover" },
+  "&.Mui-selected .MuiListItemIcon-root": { color: "primary.main" },
+  "&.Mui-selected .MuiListItemText-primary": { fontWeight: 650 },
+  "&.Mui-selected::before": {
+    content: '""',
+    position: "absolute",
+    left: 0,
+    top: "50%",
+    width: 4,
+    height: 4,
+    mt: "-2px",
+    borderRadius: "2px",
+    bgcolor: "primary.main",
+  },
+} as const;
+
 function Logo({ size = 24 }: { readonly size?: number }) {
   return (
     <Box
@@ -180,11 +200,11 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
           "& .MuiDrawer-paper": {
             width: 232,
             boxSizing: "border-box",
+            // No edge and no panel colour: the menu is part of the page.
             backgroundColor: "var(--app-sidebar)",
-            borderRight: 1,
-            borderColor: "divider",
-            px: 2,
-            py: 3.5,
+            pl: 2.5,
+            pr: 1.5,
+            py: 4,
           },
         }}
       >
@@ -211,6 +231,7 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
               selected={selected(icon)}
               disabled={disabled(icon)}
               aria-current={selected(icon) ? "page" : undefined}
+              sx={currentMark}
               title={
                 needsBankFeed(icon) && !analysisEnabled ? `Connect a bank to use ${label}` : label
               }
@@ -298,12 +319,12 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
         <Box
           sx={{
             mx: "auto",
-            maxWidth: 1600,
+            maxWidth: 1440,
             px: { xs: 2, sm: 3, lg: 4, xl: 6 },
             pt: { xs: 2.5, md: 4 },
             pb: {
               xs: `calc(${tabBarHeight + 40}px + env(safe-area-inset-bottom))`,
-              md: 5,
+              md: 9,
             },
           }}
         >

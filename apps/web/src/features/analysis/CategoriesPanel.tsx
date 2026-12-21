@@ -15,7 +15,6 @@ import {
   FormControlLabel,
   IconButton,
   MenuItem,
-  Paper,
   Skeleton,
   Stack,
   TextField,
@@ -99,13 +98,8 @@ export function CategoriesPanel({
                 ? "Categorising transactions"
                 : "All caught up";
   return (
-    <Paper
-      variant="outlined"
-      component="section"
-      aria-label="Purchase categories"
-      sx={{ mb: 3, overflow: "hidden" }}
-    >
-      <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
+    <Box component="section" aria-label="Purchase categories">
+      <Box>
         <Stack
           direction="row"
           useFlexGap
@@ -118,7 +112,10 @@ export function CategoriesPanel({
           }}
         >
           <Box>
-            <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+            <Typography
+              component="h2"
+              sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}
+            >
               Your categories
             </Typography>
           </Box>
@@ -188,15 +185,7 @@ export function CategoriesPanel({
           </Typography>
         )}
       </Box>
-      <Box
-        sx={{
-          borderTop: 1,
-          borderColor: "divider",
-          bgcolor: "var(--app-inset)",
-          px: { xs: 2, sm: 2.5 },
-          py: 2,
-        }}
-      >
+      <Box sx={{ mt: 2.5, pt: 2, borderTop: 1, borderColor: "divider" }}>
         <Stack
           direction={{ xs: "column", md: "row" }}
           sx={{ gap: 2, alignItems: { md: "center" } }}
@@ -510,6 +499,6 @@ export function CategoriesPanel({
           </Button>
         </DialogActions>
       </Dialog>
-    </Paper>
+    </Box>
   );
 }

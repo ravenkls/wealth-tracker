@@ -12,7 +12,6 @@ import {
   FormControlLabel,
   IconButton,
   MenuItem,
-  Paper,
   Radio,
   RadioGroup,
   Skeleton,
@@ -282,16 +281,11 @@ export function RulesPanel({
   });
   const name = (id: string) => categories.find((category) => category.id === id)?.name;
   return (
-    <Paper
-      variant="outlined"
-      component="section"
-      aria-label="Rules"
-      sx={{ mt: 2.5, p: { xs: 2, sm: 2.5 } }}
-    >
-      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+    <Box component="section" aria-label="Rules">
+      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}>
         Rules
       </Typography>
-      <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5, mb: 2 }}>
+      <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5, mb: 2 }}>
         Always categorise or exclude matching transactions. Create one from the ⋮ menu on any
         transaction.
       </Typography>
@@ -376,6 +370,6 @@ export function RulesPanel({
         </Stack>
       )}
       <RuleDialog target={editing} categories={categories} onClose={() => setEditing(null)} />
-    </Paper>
+    </Box>
   );
 }

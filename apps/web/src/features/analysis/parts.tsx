@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Box, Button, Paper, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
+import { divided } from "../../components/open";
 import { useTheme } from "@mui/material/styles";
 
 export function Sparkline({
@@ -96,9 +97,9 @@ export function StatTile({
   readonly loading?: boolean;
 }) {
   return (
-    <Box sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}>
+    <Box sx={{ minWidth: 0 }}>
       <Tooltip title={explanation}>
-        <Typography sx={{ fontSize: 12, color: "text.secondary", width: "fit-content" }}>
+        <Typography sx={{ fontSize: 13, color: "text.secondary", width: "fit-content" }}>
           {label}
         </Typography>
       </Tooltip>
@@ -119,9 +120,9 @@ export function StatTile({
           <Typography
             sx={{
               mt: 0.75,
-              fontSize: { xs: 20, sm: 24 },
-              fontWeight: 650,
-              letterSpacing: "-.5px",
+              fontSize: { xs: 22, sm: 28 },
+              fontWeight: 600,
+              letterSpacing: "-.8px",
               color: colour ?? "text.primary",
               whiteSpace: "nowrap",
             }}
@@ -136,39 +137,68 @@ export function StatTile({
   );
 }
 
+// The headline figures of a tab, in a row ruled into columns rather than boxed.
+export function StatRow({
+  children,
+  columns,
+}: {
+  readonly children: ReactNode;
+  // How many figures fit across a medium and a wide page; a phone always takes two.
+  readonly columns: { readonly md: number; readonly xl?: number };
+}) {
+  return (
+    <Box
+      sx={divided(
+        [
+          { from: 0, columns: 2 },
+          { from: 900, columns: columns.md },
+          ...(columns.xl ? [{ from: 1536, columns: columns.xl }] : []),
+        ],
+        { gapX: 48, gapY: 44 },
+      )}
+    >
+      {children}
+    </Box>
+  );
+}
+
+// The blocks of a tab, one under another with a hairline between them.
+export const stackedBlocks = {
+  "& > * + *": {
+    mt: { xs: 4.5, md: 6 },
+    pt: { xs: 3.5, md: 5 },
+    borderTop: 1,
+    borderColor: "divider",
+  },
+} as const;
+
+// A part of an analysis tab, set straight on the page.
 export function Section({
   title,
   subtitle,
   action,
   children,
-  flush = false,
   fill = false,
 }: {
   readonly title: string;
   readonly subtitle?: string;
   readonly action?: ReactNode;
   readonly children: ReactNode;
+  // Kept for callers whose content used to run to the edges of a card.
   readonly flush?: boolean;
   readonly fill?: boolean;
 }) {
   return (
-    <Paper
-      variant="outlined"
+    <Box
       component="section"
       aria-label={title}
-      sx={{
-        minWidth: 0,
-        overflow: "hidden",
-        ...(fill ? { display: "flex", flexDirection: "column" } : {}),
-      }}
+      sx={{ minWidth: 0, ...(fill ? { display: "flex", flexDirection: "column" } : {}) }}
     >
       <Stack
         direction="row"
         useFlexGap
         sx={{
-          px: { xs: 2, sm: 2.5 },
-          pt: { xs: 2, sm: 2.5 },
-          pb: flush ? 2 : 0,
+          mb: 2,
           gap: 1.5,
           justifyContent: "space-between",
           alignItems: "start",
@@ -176,39 +206,37 @@ export function Section({
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600 }}>
+          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}>
             {title}
           </Typography>
           {subtitle && (
-            <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.5 }}>
+            <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
               {subtitle}
             </Typography>
           )}
         </Box>
         {action}
       </Stack>
-      <Box
-        sx={{
-          ...(flush ? {} : { p: { xs: 2, sm: 2.5 } }),
-          ...(fill ? { flex: 1, minHeight: 0, position: "relative" } : {}),
-        }}
-      >
-        {children}
-      </Box>
-    </Paper>
+      <Box sx={fill ? { flex: 1, minHeight: 0, position: "relative" } : {}}>{children}</Box>
+    </Box>
   );
 }
 
+// Parts of a tab side by side once there is room, with a hairline between them.
 export const grid = (columns: { md?: string; lg?: string }) => ({
-  display: "grid",
-  gap: 2.5,
-  mb: 2.5,
-  gridTemplateColumns: {
-    xs: "minmax(0,1fr)",
-    ...(columns.md ? { md: columns.md } : {}),
-    ...(columns.lg ? { lg: columns.lg } : {}),
-  },
+  ...divided(
+    [
+      ...(columns.md ? [{ from: 900, columns: count(columns.md), template: columns.md }] : []),
+      ...(columns.lg ? [{ from: 1200, columns: count(columns.lg), template: columns.lg }] : []),
+    ],
+    { gapX: 56, gapY: 64 },
+  ),
 });
+// How many columns a grid template lays out.
+const count = (template: string) => {
+  const repeated = /^repeat\((\d+),/.exec(template);
+  return repeated ? Number(repeated[1]) : template.split(/\s+(?![^(]*\))/).length;
+};
 
 export function Muted({ children }: { readonly children: ReactNode }) {
   return (

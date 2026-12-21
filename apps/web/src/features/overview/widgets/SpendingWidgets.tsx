@@ -9,22 +9,18 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { liveBudgetAt } from "@wealth/domain";
-import type { BudgetPeriod, BudgetSpan, BudgetTracking, LiveBudgetTotals } from "@wealth/domain";
+import type { BudgetTracking } from "@wealth/domain";
 import { chartMoney, tooltipStyle } from "../../../components/charts/ChartFrame";
 import { colors } from "../../../components/charts/chartData";
 import { formatPounds } from "../../../lib/money";
-import { useNow } from "../../../lib/useNow";
 import { categoryColour } from "../../analysis/categoryColours";
 import { formatDate } from "../../analysis/highlights";
 import { change } from "../../analysis/ledgerModel";
 import type { Analysis, unusualTransactions } from "../../analysis/ledgerModel";
 import type { RecurringPayment } from "../../analysis/recurring";
-import { spanBounds } from "../../live-budget/liveBudgetModel";
 import { largestPayments, regularOutgoings, upcomingPayments } from "../dashboardModel";
 import { Caption, Change, Figure, Meter, stack, Widget } from "./Widget";
 
-const DAY = 86400000;
 const percent = (value: number) => `${Math.round(Math.abs(value) * 100)}%`;
 const row = {
   display: "flex",
@@ -124,7 +120,7 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
                 y={today.cumulativeOut}
                 r={4}
                 fill={colors.spending}
-                stroke="var(--chart-surface)"
+                stroke="var(--paper-bg)"
                 strokeWidth={2}
               />
             )}
@@ -142,68 +138,6 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
           ? `On course for ${formatPounds(projected)} · a usual month is ${formatPounds(baselineAverage.moneyOut)}`
           : `${current.count.toLocaleString()} transactions this month`}
         {saved.amount > 0 && ` · ${formatPounds(saved.amount)} saved or invested isn’t counted`}
-      </Caption>
-    </Widget>
-  );
-}
-
-// The everyday budgets at a glance: what has accrued this week or month and not been spent.
-export function LeftToSpendWidget({
-  live,
-}: {
-  readonly live: {
-    readonly totals: LiveBudgetTotals;
-    readonly period: BudgetPeriod;
-    readonly span: BudgetSpan;
-  };
-}) {
-  const now = useNow(60000);
-  const { totals, period } = live;
-  const { start, end } = spanBounds(live.span);
-  const at = Math.min(Math.max(now, start), end);
-  const { available, resumesAt } = liveBudgetAt(totals, start, end, at);
-  const remaining = totals.budget - totals.spent;
-  const daysLeft = Math.max(1, Math.ceil((end - at) / DAY));
-  const over = available < 0;
-  return (
-    <Widget title="Left to spend" to="/budget" action="Budget">
-      <Figure
-        value={formatPounds(Math.abs(available))}
-        unit={over ? "over pace" : "free to spend now"}
-        {...(over ? { colour: "error.main" } : {})}
-      />
-      <Caption sx={{ mt: 0.5, minHeight: 20 }}>
-        {!over
-          ? `Everyday budgets accrued so far this ${period}, less what you’ve spent`
-          : resumesAt !== null && resumesAt < end
-            ? `Back on pace ${new Date(resumesAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`
-            : period === "week"
-              ? "Over until the budgets refill on Monday"
-              : "Over until next month’s budget starts"}
-      </Caption>
-      <Box sx={{ mt: 2.5, mb: 1 }}>
-        <Meter
-          value={totals.budget > 0 ? totals.spent / totals.budget : 1}
-          marker={(at - start) / (end - start)}
-          colour={
-            totals.spent > totals.budget ? "error.main" : over ? "warning.main" : "primary.main"
-          }
-          label={`${formatPounds(totals.spent)} spent of a ${formatPounds(totals.budget)} budget this ${period}`}
-        />
-      </Box>
-      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, mb: 1.5 }}>
-        <Caption>
-          <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>
-            {formatPounds(totals.spent)}
-          </Box>{" "}
-          of {formatPounds(totals.budget)} this {period}
-        </Caption>
-        <Caption>Marker is today</Caption>
-      </Box>
-      <Caption sx={{ mt: "auto" }}>
-        {remaining > 0
-          ? `${formatPounds(remaining / daysLeft)} a day keeps you inside budget for the ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
-          : `This ${period}’s budget is used up, ${formatPounds(-remaining)} over`}
       </Caption>
     </Widget>
   );
@@ -353,7 +287,7 @@ export function CategoriesWidget({ analysis }: { readonly analysis: Analysis }) 
   );
   const hidden = analysis.categories.filter((category) => category.spent > 0).length - rows.length;
   return (
-    <Widget title="Where it’s going" to="/analysis?tab=categories" action="Categories">
+    <Widget prominent title="Where it’s going" to="/analysis?tab=categories" action="Categories">
       {rows.length ? (
         <Box sx={{ ...stack(0.25), mx: -1 }}>
           {rows.map((category) => (
@@ -433,7 +367,12 @@ export function LargestPaymentsWidget({
   const payments = largestPayments(analysis, unusual, recurring, 6);
   const total = payments.reduce((sum, payment) => sum - payment.entry.amount, 0);
   return (
-    <Widget title="Biggest payments" to="/analysis?tab=transactions" action="Transactions">
+    <Widget
+      prominent
+      title="Biggest payments"
+      to="/analysis?tab=transactions"
+      action="Transactions"
+    >
       {payments.length ? (
         <Box sx={{ ...stack(1.5), mt: 0.5 }}>
           {payments.map(({ entry, typical }) => (

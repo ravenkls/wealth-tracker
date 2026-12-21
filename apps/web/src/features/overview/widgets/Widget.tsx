@@ -1,35 +1,32 @@
 import type { ReactNode } from "react";
-import { Box, ButtonBase, Paper, Skeleton, Typography } from "@mui/material";
+import { Box, Skeleton, Typography } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
-import { Link } from "react-router";
-import { Icon } from "../../../components/Icon";
+import { divided, OpenLink, SectionTitle, sectionRule } from "../../../components/open";
 
-// A grid that sizes its columns from the room it has, not the viewport: the sidebar and the
-// insight column both change how wide the page content really is.
+// A row of widgets divided by hairlines. It sizes its columns from the room it has, not the
+// viewport: the sidebar and the insight column both change how wide the content really is.
 export function WidgetGrid({
   children,
   columns,
   at = { medium: 560, wide: 1080 },
+  sx,
 }: {
   readonly children: ReactNode;
   // Column counts once the grid is at least `medium` and `wide` pixels across.
   readonly columns: { readonly medium: number; readonly wide: number };
   readonly at?: { readonly medium: number; readonly wide: number };
+  readonly sx?: SxProps<Theme>;
 }) {
   return (
-    <Box sx={{ containerType: "inline-size", mb: 2.5 }}>
+    <Box sx={[{ containerType: "inline-size" }, ...(Array.isArray(sx) ? sx : [sx])]}>
       <Box
-        sx={{
-          display: "grid",
-          gap: 2.5,
-          gridTemplateColumns: "minmax(0,1fr)",
-          [`@container (min-width: ${at.medium}px)`]: {
-            gridTemplateColumns: `repeat(${columns.medium},minmax(0,1fr))`,
-          },
-          [`@container (min-width: ${at.wide}px)`]: {
-            gridTemplateColumns: `repeat(${columns.wide},minmax(0,1fr))`,
-          },
-        }}
+        sx={divided(
+          [
+            { from: at.medium, columns: columns.medium },
+            { from: at.wide, columns: columns.wide },
+          ],
+          { container: true, gapX: 56, gapY: 60 },
+        )}
       >
         {children}
       </Box>
@@ -41,6 +38,7 @@ export function WidgetGrid({
 export const stack = (gap: number) =>
   ({ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap }) as const;
 
+// The start of a part of the Overview, ruled off from the part above it.
 export function SectionHeading({
   title,
   detail,
@@ -53,50 +51,13 @@ export function SectionHeading({
   readonly action?: string;
 }) {
   return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "baseline",
-        justifyContent: "space-between",
-        gap: 2,
-        mt: 4,
-        mb: 1.5,
-      }}
-    >
-      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, minWidth: 0 }}>
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, whiteSpace: "nowrap" }}>
-          {title}
-        </Typography>
-        {detail && (
-          <Typography noWrap color="text.secondary" sx={{ fontSize: 12.5 }}>
-            {detail}
-          </Typography>
-        )}
-      </Box>
-      {to && action && <OpenLink to={to}>{action}</OpenLink>}
-    </Box>
-  );
-}
-
-export function OpenLink({ to, children }: { readonly to: string; readonly children: ReactNode }) {
-  return (
-    <ButtonBase
-      component={Link}
-      to={to}
-      sx={{
-        gap: 0.25,
-        flexShrink: 0,
-        borderRadius: 1,
-        fontSize: 12.5,
-        fontWeight: 600,
-        color: "text.secondary",
-        whiteSpace: "nowrap",
-        "&:hover": { color: "text.primary" },
-      }}
-    >
-      {children}
-      <Icon name="chevron" size={13} width={2} />
-    </ButtonBase>
+    <SectionTitle title={title} detail={detail} sx={sectionRule}>
+      {to && action && (
+        <OpenLink to={to} accent>
+          {action}
+        </OpenLink>
+      )}
+    </SectionTitle>
   );
 }
 
@@ -105,6 +66,7 @@ export function Widget({
   to,
   action,
   children,
+  prominent = false,
   sx,
 }: {
   readonly title: string;
@@ -112,15 +74,16 @@ export function Widget({
   readonly to?: string;
   readonly action?: string;
   readonly children: ReactNode;
+  // A widget that is a section of the page in its own right, not one of a row of glances.
+  readonly prominent?: boolean;
   readonly sx?: SxProps<Theme>;
 }) {
   return (
-    <Paper
-      variant="outlined"
+    <Box
       component="section"
       aria-label={title}
       sx={[
-        { p: { xs: 2, sm: 2.5 }, minWidth: 0, display: "flex", flexDirection: "column" },
+        { minWidth: 0, display: "flex", flexDirection: "column" },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >
@@ -130,22 +93,36 @@ export function Widget({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 1.5,
-          mb: 1.25,
+          mb: prominent ? 1.25 : 1.25,
           minHeight: 20,
         }}
       >
-        <Typography
-          component="h3"
-          noWrap
-          color="text.secondary"
-          sx={{ fontSize: 13, fontWeight: 600 }}
-        >
-          {title}
-        </Typography>
-        {to && action && <OpenLink to={to}>{action}</OpenLink>}
+        {prominent ? (
+          <Typography
+            component="h2"
+            noWrap
+            sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px" }}
+          >
+            {title}
+          </Typography>
+        ) : (
+          <Typography
+            component="h3"
+            noWrap
+            color="text.secondary"
+            sx={{ fontSize: 13, fontWeight: 600 }}
+          >
+            {title}
+          </Typography>
+        )}
+        {to && action && (
+          <OpenLink to={to} accent={prominent}>
+            {action}
+          </OpenLink>
+        )}
       </Box>
       {children}
-    </Paper>
+    </Box>
   );
 }
 

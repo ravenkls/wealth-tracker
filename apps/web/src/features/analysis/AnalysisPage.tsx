@@ -8,7 +8,6 @@ import {
   IconButton,
   LinearProgress,
   MenuItem,
-  Paper,
   Skeleton,
   Stack,
   Tab,
@@ -49,6 +48,7 @@ import { TransactionsTab } from "./TransactionsTab";
 import { TrendsTab } from "./TrendsTab";
 import { useLedger } from "./useLedger";
 import { RulesPanel } from "./rules";
+import { stackedBlocks } from "./parts";
 
 const tabs = [
   ["overview", "Overview"],
@@ -149,7 +149,7 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
   const viewing = analysis?.window.month ?? selectedMonth;
   const openCategory = (id: string) => update({ tab: "categories", category: id });
   const panel = (
-    <Box sx={{ mt: 2.5 }}>
+    <Box sx={stackedBlocks}>
       <CategoriesPanel budgetCategories={plan ? [...monthlyBudgets(plan).keys()] : []} />
       <RulesPanel categories={links} />
     </Box>
@@ -165,7 +165,7 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           />
           <Button
             variant="outlined"
-            startIcon={<Icon name="refresh" />}
+            startIcon={<Icon name="refresh" size={16} />}
             loading={refresh.isPending}
             disabled={waiting || status.data?.syncing}
             onClick={() => refresh.mutate()}
@@ -208,15 +208,17 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
         )}
       </Stack>
 
-      <Paper
-        variant="outlined"
+      {/* The month and the tabs stay in reach while the page scrolls under them. */}
+      <Box
         sx={{
           position: "sticky",
           top: 0,
           zIndex: 3,
-          mb: 2.5,
-          overflow: "hidden",
-          bgcolor: "background.paper",
+          mb: { xs: 4, md: 5 },
+          mx: -1,
+          px: 1,
+          pt: 1,
+          bgcolor: "background.default",
         }}
       >
         {/* The forecast looks ahead from today, so the month and history it would pick do not apply. */}
@@ -225,10 +227,8 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           useFlexGap
           sx={{
             display: tab === "forecast" ? "none" : "flex",
-            px: 1.5,
-            pt: 1.5,
-            pb: 1,
-            gap: 1.5,
+            pb: 1.5,
+            gap: "10px 20px",
             flexWrap: "wrap",
             alignItems: "center",
           }}
@@ -314,7 +314,10 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           variant="scrollable"
           scrollButtons="auto"
           aria-label="Analysis sections"
-          sx={{ px: 1, minHeight: 42, "& .MuiTab-root": { minHeight: 42, fontSize: 13, px: 1.75 } }}
+          sx={{
+            minHeight: 44,
+            "& .MuiTab-root": { minHeight: 44, fontSize: 14, px: 0, mr: 3.5 },
+          }}
         >
           {tabs.map(([id, label]) => (
             <Tab key={id} value={id} label={label} />
@@ -324,30 +327,30 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           aria-hidden
           sx={{ height: 2, visibility: loading && settled ? "visible" : "hidden" }}
         />
-      </Paper>
+      </Box>
 
       {tab === "transactions" ? (
         <TransactionsTab selectedMonth={selectedMonth} onMerchant={setMerchant} />
       ) : tab === "forecast" ? (
         <ForecastPanel data={data} />
       ) : !analysis ? (
-        <Paper variant="outlined" sx={{ p: 3 }} aria-busy={loading}>
+        <Box aria-busy={loading}>
           <Typography component="output" sx={{ fontSize: 13, color: "text.secondary" }}>
             {ledgerError ? "Analysis could not be loaded." : "Loading your transaction history…"}
           </Typography>
           <Skeleton variant="rounded" height={110} sx={{ mt: 2 }} />
           <Skeleton variant="rounded" height={300} sx={{ mt: 2 }} />
-        </Paper>
+        </Box>
       ) : !analysis.history.length ? (
-        <Paper variant="outlined" sx={{ p: 3 }}>
+        <Box sx={stackedBlocks}>
           <Typography color="text.secondary" sx={{ fontSize: 13 }}>
             No non-sandbox transactions imported for this range yet.
           </Typography>
           {tab === "categories" && panel}
-        </Paper>
+        </Box>
       ) : (
         <Box
-          sx={{ opacity: loading ? 0.6 : 1, transition: "opacity .2s" }}
+          sx={{ ...stackedBlocks, opacity: loading ? 0.6 : 1, transition: "opacity .2s" }}
           aria-busy={loading}
           aria-label={`Analysis for ${viewing}`}
         >

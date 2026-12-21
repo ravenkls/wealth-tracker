@@ -40,11 +40,9 @@ export function CategoriesTab({
   return (
     <>
       {!category ? (
-        <Box sx={{ mb: 2.5 }}>
-          <Section title="Categories">
-            <Muted>No categorised outgoings in this range yet.</Muted>
-          </Section>
-        </Box>
+        <Section title="Categories">
+          <Muted>No categorised outgoings in this range yet.</Muted>
+        </Section>
       ) : (
         <Box sx={grid({ lg: "minmax(260px,320px) minmax(0,1fr)" })}>
           <Section title="Categories" subtitle="Total over the selected range" flush fill>
@@ -176,15 +174,14 @@ function CategoryDetail({
     .filter((entry) => entry.amount < 0 && categoryKey(entry) === category.id)
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
-    <Stack spacing={2.5} sx={{ minWidth: 0 }}>
+    <Stack spacing={6} sx={{ minWidth: 0 }}>
       <Box
         sx={{
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 2,
+          // The category's colour rules off its figures, in place of a box around them.
           borderTop: `3px solid ${categoryColour(category.id)}`,
-          bgcolor: "background.paper",
+          pt: 2.5,
           display: "grid",
+          gap: "28px 40px",
           gridTemplateColumns: { xs: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" },
         }}
       >
@@ -257,7 +254,7 @@ function CategoryDetail({
           ]}
         />
       </Section>
-      <Box sx={{ ...grid({ md: "repeat(2,minmax(0,1fr))" }), mb: 0 }}>
+      <Box sx={grid({ md: "repeat(2,minmax(0,1fr))" })}>
         <Section title="Top merchants" subtitle="Across the selected range">
           {topMerchants.length ? (
             <Stack spacing={1.5}>

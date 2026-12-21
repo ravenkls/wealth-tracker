@@ -1,14 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import {
-  Box,
-  Button,
-  Paper,
-  Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from "@mui/material";
+import { Box, Button, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { BreakdownChart } from "../../components/charts/BreakdownChart";
 import { colors, otherColor, palette } from "../../components/charts/chartData";
@@ -18,7 +10,7 @@ import { change, type Analysis } from "./ledgerModel";
 import type { RecurringPayment } from "./recurring";
 import { formatDate, type Highlight } from "./highlights";
 import { fromLedger, TransactionList } from "./TransactionList";
-import { Delta, grid, MerchantLink, Muted, Section, ShareBar, StatTile } from "./parts";
+import { Delta, grid, MerchantLink, Muted, Section, ShareBar, StatRow, StatTile } from "./parts";
 
 const tones = {
   good: { glyph: "✓", colour: "success.main" },
@@ -61,18 +53,8 @@ export function OverviewTab({
       : null;
   return (
     <>
-      <Paper variant="outlined" sx={{ mb: 2.5, overflow: "hidden" }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "repeat(2,minmax(0,1fr))",
-              md: `repeat(${saved.tracked ? 4 : 3},minmax(0,1fr))`,
-              xl: `repeat(${saved.tracked ? 7 : 6},minmax(0,1fr))`,
-            },
-            "& > *": { borderColor: "divider" },
-          }}
-        >
+      <Box>
+        <StatRow columns={{ md: saved.tracked ? 4 : 3, xl: saved.tracked ? 7 : 6 }}>
           <StatTile
             label="Money out"
             explanation="Outgoing transactions in spending categories. Saving, investing and ignored categories are left out."
@@ -178,18 +160,9 @@ export function OverviewTab({
               </Muted>
             }
           />
-        </Box>
+        </StatRow>
         {(saved.tracked || ignored.count > 0) && (
-          <Typography
-            color="text.secondary"
-            sx={{
-              fontSize: 12,
-              px: { xs: 2, sm: 2.5 },
-              py: 1.25,
-              borderTop: 1,
-              borderColor: "divider",
-            }}
-          >
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, mt: 3 }}>
             Left out of spending this month:{" "}
             {[
               ...saved.categories.map((category) => `${category.name} ${money(category.amount)}`),
@@ -202,16 +175,14 @@ export function OverviewTab({
             . Change what counts under Categories.
           </Typography>
         )}
-      </Paper>
+      </Box>
 
       {!!highlights.length && (
-        <Paper
-          variant="outlined"
-          component="section"
-          aria-label="Highlights"
-          sx={{ mb: 2.5, p: { xs: 2, sm: 2.5 } }}
-        >
-          <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, mb: 2 }}>
+        <Box component="section" aria-label="Highlights">
+          <Typography
+            component="h2"
+            sx={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.3px", mb: 2.5 }}
+          >
             Highlights
           </Typography>
           <Box
@@ -221,7 +192,7 @@ export function OverviewTab({
               p: 0,
               listStyle: "none",
               display: "grid",
-              gap: 2,
+              gap: "20px 40px",
               gridTemplateColumns: {
                 xs: "minmax(0,1fr)",
                 sm: "repeat(2,minmax(0,1fr))",
@@ -245,21 +216,21 @@ export function OverviewTab({
                   {tones[item.tone].glyph}
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{item.title}</Typography>
-                  <Typography color="text.secondary" sx={{ fontSize: 12, mt: 0.25 }}>
+                  <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{item.title}</Typography>
+                  <Typography color="text.secondary" sx={{ fontSize: 12.5, mt: 0.25 }}>
                     {item.detail}
                   </Typography>
                 </Box>
               </Stack>
             ))}
           </Box>
-        </Paper>
+        </Box>
       )}
 
       <Box sx={grid({ lg: "minmax(0,1.25fr) minmax(0,1fr)" })}>
         <PaceChart analysis={analysis} />
         <Section
-          title="Spending by category"
+          title="By category"
           subtitle={`This month ${versus.replace("vs ", "compared with ")}`}
         >
           <CategoryList analysis={analysis} money={money} onCategory={onCategory} />

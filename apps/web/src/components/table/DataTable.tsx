@@ -6,7 +6,6 @@ import {
   Button,
   IconButton,
   MenuItem,
-  Paper,
   Pagination,
   Skeleton,
   Typography,
@@ -217,8 +216,18 @@ export function DataTable<T extends object>({
   const canMoveRows =
     reorder && !preferences.grouping.length && !preferences.sorting.length && !locked;
   return (
-    <Paper variant="outlined" sx={{ overflow: "hidden", minWidth: 0 }}>
-      <Stack direction="row" sx={{ p: 1.5, alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+    // The table sits on whatever it is put on: the page, or a panel that holds it.
+    <Box sx={{ minWidth: 0 }}>
+      <Stack
+        direction="row"
+        sx={{
+          pb: 1.5,
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1,
+          "&:empty": { display: "none" },
+        }}
+      >
         {pagination && (
           <Box>
             <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
@@ -372,7 +381,14 @@ export function DataTable<T extends object>({
               sx={{
                 ...(pagination ? { tableLayout: "fixed", minWidth: 1100 } : {}),
                 "& td, & th": { px: 1.25, py: 0.6 },
-                "& th": { bgcolor: "var(--app-inset)", height: 48, fontSize: 12 },
+                "& th": {
+                  bgcolor: "var(--paper-bg)",
+                  height: 44,
+                  fontSize: 12.5,
+                  borderBottomColor: "var(--app-line-strong)",
+                },
+                "& td:first-of-type, & th:first-of-type": { pl: 0 },
+                "& td:last-of-type, & th:last-of-type": { pr: 0 },
                 "& .MuiTableRow-hover:hover": { bgcolor: "action.hover" },
                 "& td": { height: pagination ? 64 : 44 },
                 "& tbody tr:last-child td": { borderBottom: 0 },
@@ -545,7 +561,7 @@ export function DataTable<T extends object>({
           aria-label="Transaction pages"
           direction={{ xs: "column", sm: "row" }}
           sx={{
-            p: 1.5,
+            py: 1.5,
             gap: 1.5,
             alignItems: "center",
             justifyContent: "space-between",
@@ -584,7 +600,7 @@ export function DataTable<T extends object>({
           />
         </Stack>
       )}
-    </Paper>
+    </Box>
   );
 }
 function DraggableHeader({
@@ -627,7 +643,7 @@ function DraggableHeader({
             right: 2,
             top: "50%",
             transform: "translateY(-50%)",
-            bgcolor: "var(--app-inset)",
+            bgcolor: "var(--paper-bg)",
             opacity: 0,
           },
         },
@@ -768,7 +784,7 @@ function CardRows<T extends object>({
     column.render ? column.render(row) : (column.value(row) ?? "—");
   if (loading)
     return (
-      <Box aria-hidden sx={{ px: 1.75, pb: 1 }}>
+      <Box aria-hidden sx={{ pb: 1 }}>
         {Array.from({ length: 5 }, (_, index) => (
           <Box key={index} sx={{ py: 1.5, borderTop: 1, borderColor: "divider" }}>
             <Skeleton width={index % 2 ? "70%" : "55%"} height={20} />
@@ -779,9 +795,7 @@ function CardRows<T extends object>({
     );
   if (!rows.length)
     return (
-      <Typography sx={{ px: 1.75, py: 3, fontSize: 14, color: "text.secondary" }}>
-        No entries yet.
-      </Typography>
+      <Typography sx={{ py: 3, fontSize: 14, color: "text.secondary" }}>No entries yet.</Typography>
     );
   return (
     <Box component="ul" aria-label={label} sx={{ listStyle: "none", m: 0, p: 0 }}>
@@ -837,11 +851,7 @@ function CardRows<T extends object>({
         const expandable = fields.length > 1;
         const expanded = !!open[item.key];
         return (
-          <Box
-            component="li"
-            key={item.key}
-            sx={{ px: 1.75, py: 1.25, borderTop: 1, borderColor: "divider" }}
-          >
+          <Box component="li" key={item.key} sx={{ py: 1.5, borderTop: 1, borderColor: "divider" }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minHeight: 32 }}>
               <Box sx={{ ...fluid, flex: 1, fontSize: 15, fontWeight: 550 }}>
                 {cell(title, row)}

@@ -27,9 +27,9 @@ export function AssetSplit({
   const share = (value: number) =>
     owned > 0 && value > 0 ? Math.round((value / owned) * 100) : null;
   return (
-    <Box sx={{ borderTop: 1, borderColor: "divider", mt: 2, py: { xs: 2.5, sm: 3 } }}>
+    <Box sx={{ mt: { xs: 2.5, sm: 3 } }}>
       {parts.length > 1 && owned > 0 && (
-        <Box aria-hidden sx={{ display: "flex", gap: "2px", height: 8, mb: { xs: 1.5, sm: 3 } }}>
+        <Box aria-hidden sx={{ display: "flex", gap: "3px", height: 6, mb: { xs: 1.5, sm: 2.25 } }}>
           {parts
             .filter((part) => part.value > 0)
             .map((part) => (
@@ -74,7 +74,7 @@ export function AssetSplit({
               color="text.secondary"
               sx={{
                 gridArea: "label",
-                fontSize: { xs: 14, sm: 12 },
+                fontSize: { xs: 14, sm: 13 },
                 display: "flex",
                 alignItems: "center",
                 gap: 1,
@@ -103,8 +103,9 @@ export function AssetSplit({
               sx={{
                 gridArea: "value",
                 fontSize: { xs: 16, sm: 22 },
-                fontWeight: { xs: 600, sm: 400 },
-                mt: { sm: 1 },
+                fontWeight: 600,
+                letterSpacing: { sm: "-.5px" },
+                mt: { sm: 0.5 },
                 whiteSpace: "nowrap",
                 fontVariantNumeric: "tabular-nums",
               }}
@@ -116,8 +117,8 @@ export function AssetSplit({
                 color="text.secondary"
                 sx={{
                   gridArea: "change",
-                  fontSize: 12,
-                  mt: { xs: 0.25, sm: 1 },
+                  fontSize: 12.5,
+                  mt: { xs: 0.25, sm: 0.5 },
                   pl: { xs: 2, sm: 0 },
                 }}
               >

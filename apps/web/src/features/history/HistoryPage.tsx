@@ -22,6 +22,8 @@ import type { AppData } from "../../lib/data";
 import { api } from "../../lib/api";
 import { errorMessage } from "../../lib/data";
 import { PageHeading } from "../../components/PageHeading";
+import { Icon } from "../../components/Icon";
+import { SectionTitle, sectionRule } from "../../components/open";
 import { SnapshotDialog } from "../snapshots/SnapshotDialog";
 export function HistoryPage({ data }: { readonly data: AppData }) {
   const [edit, setEdit] = useState(false),
@@ -41,11 +43,20 @@ export function HistoryPage({ data }: { readonly data: AppData }) {
   return (
     <>
       <PageHeading title="History">
-        <Button variant="contained" onClick={() => setEdit(true)}>
+        <Button
+          variant="outlined"
+          startIcon={<Icon name="plus" size={15} width={2.2} />}
+          onClick={() => setEdit(true)}
+        >
           Add past month
         </Button>
       </PageHeading>
       <HistoryCharts data={data} />
+      <SectionTitle
+        title="Recorded months"
+        detail={`${data.snapshots.length} ${data.snapshots.length === 1 ? "month" : "months"} · newest first`}
+        sx={sectionRule}
+      />
       {saving.status}
       <DataTable
         id="history"

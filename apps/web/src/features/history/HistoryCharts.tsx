@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Box, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Box, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { formatGbp, formatMonth, month, pence } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
-import { ChartFrame, chartGrid } from "../../components/charts/ChartFrame";
+import { ChartFrame } from "../../components/charts/ChartFrame";
+import { BigMoney, divided } from "../../components/open";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { RangeControl } from "../../components/charts/RangeControl";
 import { colors, historyPoints, savingsPoints } from "../../components/charts/chartData";
@@ -21,22 +23,81 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
   const offered = components.filter((item) => pensions.include || item.key !== "pensions");
   const points = historyPoints(data.snapshots, range, data.currentMonth, pensions.include);
   const savings = savingsPoints(data, range);
+  // Where the range starts and ends, from the months in it that were recorded.
+  const recorded = points.flatMap((point) =>
+    typeof point.total === "number" ? [{ month: point.label, total: point.total }] : [],
+  );
+  const first = recorded[0],
+    last = recorded.at(-1);
+  const gained = first && last && first !== last ? last.total - first.total : null;
+  const saved = savings.flatMap((point) =>
+    typeof point.saved === "number" && first && point.label > first.month ? [point.saved] : [],
+  );
+  const savedTotal = saved.reduce((sum, value) => sum + value, 0);
   return (
     <>
       <Box
+        component="section"
+        aria-label="Over this range"
         sx={{
           display: "flex",
-          justifyContent: "flex-end",
-          alignItems: "center",
+          alignItems: "flex-end",
           flexWrap: "wrap",
-          gap: 1.5,
-          mb: 2,
+          gap: "20px 56px",
+          mb: { xs: 5, md: 7 },
         }}
       >
-        <PensionSwitch />
-        <RangeControl value={range} onChange={setRange} />
+        {last && (
+          <Box sx={{ display: "grid", gap: 1.25 }}>
+            <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+              Net worth{pensions.include ? "" : " excluding pensions"},{" "}
+              {formatMonth(month(last.month))}
+            </Typography>
+            <BigMoney value={formatGbp(pence(last.total))} size={64} />
+          </Box>
+        )}
+        {gained !== null && first && (
+          <Box sx={{ pb: 0.75 }}>
+            <Typography
+              sx={{
+                fontSize: 20,
+                fontWeight: 600,
+                letterSpacing: "-.4px",
+                color: gained === 0 ? "text.primary" : gained > 0 ? "success.main" : "error.main",
+              }}
+            >
+              {gained === 0 ? "→" : gained > 0 ? "▲" : "▼"} {formatGbp(pence(Math.abs(gained)))}
+            </Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
+              {gained === 0 ? "no change" : gained > 0 ? "up" : "down"} since{" "}
+              {formatMonth(month(first.month))}
+            </Typography>
+          </Box>
+        )}
+        {saved.length > 0 && (
+          <Box sx={{ pb: 0.75 }}>
+            <Typography sx={{ fontSize: 20, fontWeight: 600, letterSpacing: "-.4px" }}>
+              {formatGbp(pence(savedTotal))}
+            </Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
+              saved between readings in that time, excluding pensions
+            </Typography>
+          </Box>
+        )}
+        <Box
+          sx={{
+            ml: "auto",
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "4px 20px",
+          }}
+        >
+          <RangeControl value={range} onChange={setRange} />
+          <PensionSwitch />
+        </Box>
       </Box>
-      <Box sx={chartGrid}>
+      <Box sx={divided([{ from: 1200, columns: 2, template: "minmax(0,1.5fr) minmax(0,1fr)" }])}>
         <ChartFrame
           title="Balance history"
           action={
@@ -71,7 +132,7 @@ export function HistoryCharts({ data }: { readonly data: AppData }) {
           />
         </ChartFrame>
         <ChartFrame
-          title="Change between snapshots"
+          title="Change between readings"
           subtitle={
             "Compared with the previous saved month, including gaps" +
             (pensions.include ? "" : ", excluding pensions")

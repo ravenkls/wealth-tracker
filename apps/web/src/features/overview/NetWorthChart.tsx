@@ -78,7 +78,7 @@ export function NetWorthChart({
             activeDot={{
               r: 5,
               fill: "var(--series-3)",
-              stroke: "var(--chart-surface)",
+              stroke: "var(--paper-bg)",
               strokeWidth: 3,
             }}
           />

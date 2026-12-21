@@ -1,32 +1,22 @@
 import { useMemo, useState } from "react";
-import {
-  countedAssets,
-  selectedAssets,
-  selectedNetWorth,
-  filterNetWorthPoints,
-} from "./assetSelection";
-import {
-  Alert,
-  Box,
-  Button,
-  Paper,
-  Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from "@mui/material";
+import { countedAssets, selectedNetWorth, filterNetWorthPoints } from "./assetSelection";
+import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 import { Link } from "react-router";
 import { formatGbp, formatMonth, pence } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
 import { hasTransactionFeed, type AppData } from "../../lib/data";
 import { Icon } from "../../components/Icon";
+import { BigMoney, divided, sectionRule } from "../../components/open";
 import { PageHeading } from "../../components/PageHeading";
+import { RangeControl } from "../../components/charts/RangeControl";
 import { PensionSwitch } from "../../components/PensionSwitch";
 import { usePensions } from "../../app/PensionProvider";
 import { TimelineChart } from "../../components/charts/TimelineChart";
-import { colors, historyPoints } from "../../components/charts/chartData";
+import { historyPoints } from "../../components/charts/chartData";
 import { daysInMonth } from "../analysis/ledgerModel";
 import { AssetSplit } from "./AssetSplit";
+import { BudgetStrip } from "./BudgetStrip";
 import { holdings, upcomingPayments } from "./dashboardModel";
 import { rankInsights, spendingInsights, wealthInsights } from "./insights";
 import { UpdatePrompt } from "./UpdatePrompt";
@@ -39,25 +29,21 @@ import {
   CategoriesWidget,
   ComingUpWidget,
   LargestPaymentsWidget,
-  LeftToSpendWidget,
   PaceWidget,
 } from "./widgets/SpendingWidgets";
 import { GoalsWidget, HoldingsWidget, MoversWidget, SavingsWidget } from "./widgets/WealthWidgets";
 import { SectionHeading, WidgetGrid, WidgetSkeleton } from "./widgets/Widget";
-import { formatSignedGbp } from "../../lib/money";
 
 // Spending this month, from the imported transactions: how fast, on what, and what's next.
 function SpendingSection({ spending }: { readonly spending: Spending }) {
   const { analysis, recurring, unusual, live, tracking } = spending;
   if (!spending.enabled)
     return (
-      <Paper
-        variant="outlined"
+      <Box
         component="section"
         aria-label="Spending"
         sx={{
-          mt: 4,
-          p: { xs: 2, sm: 2.5 },
+          ...sectionRule,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -66,7 +52,7 @@ function SpendingSection({ spending }: { readonly spending: Spending }) {
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600 }}>
+          <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650 }}>
             See this month’s spending here
           </Typography>
           <Typography color="text.secondary" sx={{ fontSize: 13, mt: 0.5 }}>
@@ -76,11 +62,12 @@ function SpendingSection({ spending }: { readonly spending: Spending }) {
         <Button component={Link} to="/accounts" variant="outlined">
           Connect a bank
         </Button>
-      </Paper>
+      </Box>
     );
-  const tiles = 2 + (live ? 1 : 0) + (tracking ? 1 : 0);
+  const tiles = 2 + (tracking ? 1 : 0);
   return (
     <>
+      {live && <BudgetStrip all={live.all} />}
       <SectionHeading
         title="This month"
         {...(analysis
@@ -98,27 +85,28 @@ function SpendingSection({ spending }: { readonly spending: Spending }) {
           Spending couldn’t be loaded. {spending.error}
         </Alert>
       ) : spending.empty ? (
-        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 } }}>
-          <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-            No transactions have been imported yet. Spending appears here once the first import
-            finishes.
-          </Typography>
-        </Paper>
+        <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+          No transactions have been imported yet. Spending appears here once the first import
+          finishes.
+        </Typography>
       ) : !analysis || !recurring || !unusual ? (
-        <WidgetGrid columns={{ medium: 2, wide: 4 }}>
-          {["Spending pace", "Left to spend", "Budget health", "Coming up"].map((title) => (
+        <WidgetGrid columns={{ medium: 2, wide: 3 }} at={{ medium: 560, wide: 900 }}>
+          {["Spending pace", "Budget health", "Coming up"].map((title) => (
             <WidgetSkeleton key={title} title={title} />
           ))}
         </WidgetGrid>
       ) : (
         <>
-          <WidgetGrid columns={{ medium: 2, wide: tiles }}>
+          <WidgetGrid columns={{ medium: 2, wide: tiles }} at={{ medium: 560, wide: 900 }}>
             <PaceWidget analysis={analysis} />
-            {live && <LeftToSpendWidget live={live} />}
             {tracking && <BudgetHealthWidget tracking={tracking} />}
             <ComingUpWidget recurring={recurring} asOf={analysis.window.asOf} />
           </WidgetGrid>
-          <WidgetGrid columns={{ medium: 2, wide: 2 }} at={{ medium: 760, wide: 1080 }}>
+          <WidgetGrid
+            columns={{ medium: 2, wide: 2 }}
+            at={{ medium: 760, wide: 1080 }}
+            sx={sectionRule}
+          >
             <CategoriesWidget analysis={analysis} />
             <LargestPaymentsWidget analysis={analysis} unusual={unusual} recurring={recurring} />
           </WidgetGrid>
@@ -140,7 +128,7 @@ export function LiveOverview({
   const includePensions = pensions.include;
   const assets = countedAssets(includePensions);
   const spending = useSpending(data, hasTransactionFeed(data));
-  const visibleAssets = selectedAssets(assets);
+  const accent = useTheme().palette.primary.main;
   const totalLabel = pensions.include ? "Net worth" : "Net worth excluding pensions";
   const latest = data.snapshots.at(-1),
     previous = data.snapshots.at(-2);
@@ -182,19 +170,7 @@ export function LiveOverview({
   );
   const controls = latest && (
     <>
-      <ToggleButtonGroup
-        size="small"
-        exclusive
-        value={range}
-        onChange={(_, value: HistoryRange | null) => value && setRange(value)}
-        aria-label="Chart range"
-      >
-        {(["6M", "YTD", "1Y", "All"] as const).map((value) => (
-          <ToggleButton value={value} key={value}>
-            {value}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+      <RangeControl value={range} onChange={setRange} />
       <PensionSwitch />
     </>
   );
@@ -219,106 +195,96 @@ export function LiveOverview({
             })}{" "}
             · Update
           </Button>
+        ) : latest ? (
+          <UpdatePrompt data={data} onRecord={onRecord} />
         ) : (
           <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-            {latest ? `Recorded ${formatMonth(latest.month)}` : formatMonth(data.currentMonth)}
+            {formatMonth(data.currentMonth)}
           </Typography>
         )}
       </PageHeading>
       {!latest ? (
         <>
-          <Paper variant="outlined" sx={{ p: { xs: 3, sm: 5 } }}>
-            <Typography component="h2" sx={{ fontSize: 22, mb: 1 }}>
+          <Box component="section" aria-label="Getting started" sx={{ maxWidth: 560 }}>
+            <Typography
+              component="h2"
+              sx={{ fontSize: { xs: 28, sm: 34 }, fontWeight: 600, letterSpacing: "-1px", mb: 1 }}
+            >
               Record your starting point
             </Typography>
-            <Typography color="text.secondary" sx={{ mb: 3 }}>
+            <Typography color="text.secondary" sx={{ fontSize: 15, mb: 3 }}>
               Add your accounts, then save this month’s balances.
             </Typography>
-            <Stack direction="row" spacing={2}>
-              <Button component={Link} to="/accounts" variant="outlined">
-                Add accounts
-              </Button>
+            <Stack direction="row" spacing={1.5}>
               <Button variant="contained" onClick={onRecord}>
                 Record snapshot
               </Button>
+              <Button component={Link} to="/accounts" variant="outlined">
+                Add accounts
+              </Button>
             </Stack>
-          </Paper>
+          </Box>
           <SpendingSection spending={spending} />
         </>
       ) : (
         <>
-          <UpdatePrompt data={data} onRecord={onRecord} />
           <Box
-            sx={{
-              display: "grid",
-              gap: 2.5,
-              gridTemplateColumns: {
-                xs: "minmax(0,1fr)",
-                lg: "minmax(0,1.7fr) minmax(300px,1fr)",
-              },
-            }}
+            sx={divided(
+              [{ from: 1200, columns: 2, template: "minmax(0,1.85fr) minmax(300px,1fr)" }],
+              { gapX: 80, gapY: 64 },
+            )}
           >
-            <Paper
-              variant="outlined"
-              sx={{ px: { xs: 2, sm: 3.75 }, pt: { xs: 2.5, sm: 3.5 }, minWidth: 0 }}
-            >
+            <Box component="section" aria-label={totalLabel} sx={{ minWidth: 0 }}>
               <Box
                 sx={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "start",
+                  flexWrap: "wrap",
                   gap: 2,
                   mb: { xs: 2, sm: 3 },
                 }}
               >
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography component="h2" color="text.secondary" sx={{ fontSize: 14 }}>
+                <Box sx={{ minWidth: 0, display: "grid", gap: 1.25 }}>
+                  <Typography component="h2" color="text.secondary" sx={{ fontSize: 13 }}>
                     {totalLabel}
                   </Typography>
-                  <Typography
-                    sx={{
-                      fontSize: { xs: 40, sm: 46 },
-                      lineHeight: 1.15,
-                      letterSpacing: "-1.6px",
-                      fontWeight: 600,
-                      mt: 0.75,
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {formatGbp(currentTotal)}
-                  </Typography>
+                  <BigMoney value={formatGbp(currentTotal)} size={76} />
                   {previous && (
-                    <Box
+                    <Typography
+                      component="div"
                       sx={{
                         display: "flex",
                         alignItems: "center",
                         flexWrap: "wrap",
-                        gap: 1,
-                        mt: 1.25,
+                        columnGap: 1,
+                        fontSize: 14,
                       }}
                     >
                       <Box
                         component="span"
                         sx={{
-                          px: 1.1,
-                          py: 0.35,
-                          borderRadius: 999,
-                          fontSize: 12.5,
-                          fontWeight: 600,
+                          fontWeight: 650,
                           whiteSpace: "nowrap",
-                          color: changed >= 0 ? "success.main" : "error.main",
-                          bgcolor: changed >= 0 ? "var(--app-pos-soft)" : "var(--app-neg-soft)",
+                          color:
+                            changed === 0
+                              ? "text.secondary"
+                              : changed > 0
+                                ? "success.main"
+                                : "error.main",
                         }}
                       >
-                        {formatSignedGbp(changed)}
+                        {changed === 0 ? "→" : changed > 0 ? "▲" : "▼"}{" "}
+                        {formatGbp(pence(Math.abs(changed)))}
                         {previousTotal > 0
                           ? ` · ${Math.abs((changed / previousTotal) * 100).toFixed(1)}%`
                           : ""}
                       </Box>
-                      <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+                      <Box component="span" sx={{ color: "text.secondary" }}>
+                        {changed === 0 ? "no change " : changed > 0 ? "up " : "down "}
                         since {formatMonth(previous.month)}
-                      </Typography>
-                    </Box>
+                      </Box>
+                    </Typography>
                   )}
                 </Box>
                 <Box
@@ -327,43 +293,40 @@ export function LiveOverview({
                     alignItems: "center",
                     flexWrap: "wrap",
                     justifyContent: "flex-end",
-                    gap: 1.5,
+                    gap: "4px 20px",
                   }}
                 >
                   {controls}
                 </Box>
               </Box>
-              <TimelineChart
-                height={200}
-                points={filterNetWorthPoints(
-                  historyPoints(data.snapshots, range, data.currentMonth),
-                  assets,
-                )}
-                series={[
-                  ...visibleAssets.map((asset) => ({
-                    key: asset.key,
-                    name: asset.label,
-                    color: colors[asset.key],
-                    type: "bar" as const,
-                    stack: "assets",
-                  })),
-                  { key: "total", name: totalLabel, color: colors.total, type: "line" },
-                ]}
-              />
+              {/* On a phone the chart runs to the edges of the screen. */}
+              <Box sx={{ mx: { xs: -1, sm: 0 } }}>
+                <TimelineChart
+                  height={250}
+                  zoom
+                  showLegend={false}
+                  points={filterNetWorthPoints(
+                    historyPoints(data.snapshots, range, data.currentMonth),
+                    assets,
+                  )}
+                  series={[{ key: "total", name: totalLabel, color: accent, type: "area" }]}
+                />
+              </Box>
               {/* On a phone the range and pensions choice sit under the chart they change. */}
               <Box
                 sx={{
                   display: { xs: "flex", sm: "none" },
                   alignItems: "center",
+                  justifyContent: "space-between",
                   flexWrap: "wrap",
                   gap: 1.5,
-                  mt: 2,
+                  mt: 1.5,
                 }}
               >
                 {controls}
               </Box>
               <AssetSplit latest={latest} previous={previous} assets={assets} />
-            </Paper>
+            </Box>
             <InsightFeed
               insights={generated.insights ?? checked}
               loading={!generated.insights && spending.loading}

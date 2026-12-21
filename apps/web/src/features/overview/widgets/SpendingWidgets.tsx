@@ -10,7 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { liveBudgetAt } from "@wealth/domain";
-import type { BudgetTracking, LiveBudgetTotals } from "@wealth/domain";
+import type { BudgetPeriod, BudgetSpan, BudgetTracking, LiveBudgetTotals } from "@wealth/domain";
 import { chartMoney, tooltipStyle } from "../../../components/charts/ChartFrame";
 import { colors } from "../../../components/charts/chartData";
 import { formatPounds } from "../../../lib/money";
@@ -20,6 +20,7 @@ import { formatDate } from "../../analysis/highlights";
 import { change } from "../../analysis/ledgerModel";
 import type { Analysis, unusualTransactions } from "../../analysis/ledgerModel";
 import type { RecurringPayment } from "../../analysis/recurring";
+import { spanBounds } from "../../live-budget/liveBudgetModel";
 import { largestPayments, regularOutgoings, upcomingPayments } from "../dashboardModel";
 import { Caption, Change, Figure, Meter, stack, Widget } from "./Widget";
 
@@ -146,27 +147,22 @@ export function PaceWidget({ analysis }: { readonly analysis: Analysis }) {
   );
 }
 
-function monthBounds(value: string) {
-  const [year, month] = value.split("-").map(Number);
-  return {
-    start: new Date(year!, month! - 1, 1).getTime(),
-    end: new Date(year!, month!, 1).getTime(),
-  };
-}
-
-// The everyday budgets at a glance: what has accrued and not been spent.
+// The everyday budgets at a glance: what has accrued this week or month and not been spent.
 export function LeftToSpendWidget({
   live,
-  month,
 }: {
-  readonly live: LiveBudgetTotals;
-  readonly month: string;
+  readonly live: {
+    readonly totals: LiveBudgetTotals;
+    readonly period: BudgetPeriod;
+    readonly span: BudgetSpan;
+  };
 }) {
   const now = useNow(60000);
-  const { start, end } = monthBounds(month);
+  const { totals, period } = live;
+  const { start, end } = spanBounds(live.span);
   const at = Math.min(Math.max(now, start), end);
-  const { available, resumesAt } = liveBudgetAt(live, start, end, at);
-  const remaining = live.budget - live.spent;
+  const { available, resumesAt } = liveBudgetAt(totals, start, end, at);
+  const remaining = totals.budget - totals.spent;
   const daysLeft = Math.max(1, Math.ceil((end - at) / DAY));
   const over = available < 0;
   return (
@@ -178,32 +174,36 @@ export function LeftToSpendWidget({
       />
       <Caption sx={{ mt: 0.5, minHeight: 20 }}>
         {!over
-          ? "Everyday budgets accrued so far this month, less what you’ve spent"
+          ? `Everyday budgets accrued so far this ${period}, less what you’ve spent`
           : resumesAt !== null && resumesAt < end
             ? `Back on pace ${new Date(resumesAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`
-            : "Over until next month’s budget starts"}
+            : period === "week"
+              ? "Over until the budgets refill on Monday"
+              : "Over until next month’s budget starts"}
       </Caption>
       <Box sx={{ mt: 2.5, mb: 1 }}>
         <Meter
-          value={live.budget > 0 ? live.spent / live.budget : 1}
+          value={totals.budget > 0 ? totals.spent / totals.budget : 1}
           marker={(at - start) / (end - start)}
-          colour={live.spent > live.budget ? "error.main" : over ? "warning.main" : "primary.main"}
-          label={`${formatPounds(live.spent)} spent of a ${formatPounds(live.budget)} budget`}
+          colour={
+            totals.spent > totals.budget ? "error.main" : over ? "warning.main" : "primary.main"
+          }
+          label={`${formatPounds(totals.spent)} spent of a ${formatPounds(totals.budget)} budget this ${period}`}
         />
       </Box>
       <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, mb: 1.5 }}>
         <Caption>
           <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>
-            {formatPounds(live.spent)}
+            {formatPounds(totals.spent)}
           </Box>{" "}
-          of {formatPounds(live.budget)}
+          of {formatPounds(totals.budget)} this {period}
         </Caption>
         <Caption>Marker is today</Caption>
       </Box>
       <Caption sx={{ mt: "auto" }}>
         {remaining > 0
           ? `${formatPounds(remaining / daysLeft)} a day keeps you inside budget for the ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
-          : `This month’s budget is used up, ${formatPounds(-remaining)} over`}
+          : `This ${period}’s budget is used up, ${formatPounds(-remaining)} over`}
       </Caption>
     </Widget>
   );

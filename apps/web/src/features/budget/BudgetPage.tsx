@@ -155,6 +155,8 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
       emergencyAccountIds,
       liveBudgetExclusions: plan?.liveBudgetExclusions ?? [],
       liveBudgetRollovers: plan?.liveBudgetRollovers ?? [],
+      liveBudgetPeriod: plan?.liveBudgetPeriod ?? "month",
+      liveBudgetMoves: plan?.liveBudgetMoves ?? [],
       salary: positiveMoney(salary, "Take-home pay"),
       payFrequency: frequency,
       sideIncome: positiveMoney(sideIncome, "Side income"),

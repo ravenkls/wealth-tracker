@@ -114,7 +114,7 @@ function SpendingSection({ spending }: { readonly spending: Spending }) {
         <>
           <WidgetGrid columns={{ medium: 2, wide: tiles }}>
             <PaceWidget analysis={analysis} />
-            {live && <LeftToSpendWidget live={live} month={analysis.window.month} />}
+            {live && <LeftToSpendWidget live={live} />}
             {tracking && <BudgetHealthWidget tracking={tracking} />}
             <ComingUpWidget recurring={recurring} asOf={analysis.window.asOf} />
           </WidgetGrid>

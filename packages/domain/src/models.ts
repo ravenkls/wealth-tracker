@@ -43,12 +43,23 @@ export interface BudgetRollover {
   since: Month;
   opening: Pence;
 }
+// Money moved from one resetting budget category to another for a single period: a week,
+// named by its Monday (YYYY-MM-DD), or a month (YYYY-MM). It is gone when the period ends.
+export interface BudgetMove {
+  period: string;
+  from: string;
+  to: string;
+  amount: Pence;
+}
 export interface BudgetPlan {
   forecastAssumptions?: ForecastAssumptions;
   emergencyAccountIds?: string[];
   // Budget categories that are fixed bills: checked off, never paced.
   liveBudgetExclusions?: string[];
   liveBudgetRollovers?: BudgetRollover[];
+  // Whether the resetting categories start again every Monday or on the 1st.
+  liveBudgetPeriod?: "week" | "month";
+  liveBudgetMoves?: BudgetMove[];
   salary: Pence;
   payFrequency: PayFrequency;
   sideIncome: Pence;

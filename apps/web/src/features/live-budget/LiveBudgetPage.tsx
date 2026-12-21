@@ -1,27 +1,20 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
-import {
-  Alert,
-  Box,
-  Button,
-  Paper,
-  Skeleton,
-  Stack,
-  Typography,
-  useMediaQuery,
-  useTheme,
-} from "@mui/material";
+import { Alert, Box, Button, Paper, Skeleton, Stack, Typography } from "@mui/material";
 import {
   categoryBudgets,
   month,
   monthlyBudgets,
   withBudgetBehaviour,
+  withBudgetMove,
   withCarriedIn,
+  withoutBudgetMove,
+  type BudgetPeriod,
   type BudgetPlan,
-  type CategoryBudget,
   type CategoryBudgets,
 } from "@wealth/domain";
+import { Icon } from "../../components/Icon";
 import { PageHeading } from "../../components/PageHeading";
 import { api } from "../../lib/api";
 import { errorMessage, useRefresh, type AppData } from "../../lib/data";
@@ -30,10 +23,10 @@ import { useNow } from "../../lib/useNow";
 import { useCategories } from "../analysis/CategoriesPanel";
 import { spendingOf } from "../analysis/ledgerModel";
 import { useLedger } from "../analysis/useLedger";
-import { BudgetList, type RowActions } from "./BudgetList";
-import { ledgerRange, type Lens } from "./liveBudgetModel";
-import { LensControl } from "./parts";
-import { PhoneBudget } from "./PhoneBudget";
+import type { DetailActions } from "./BudgetDetail";
+import { Envelopes } from "./Envelopes";
+import { ledgerRange } from "./liveBudgetModel";
+import { PeriodControl } from "./parts";
 
 export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const plan = data.budget?.plan ?? null;
@@ -42,10 +35,11 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const range = useMemo(() => ledgerRange(today, plan), [today, plan]);
   const ledger = useLedger(range);
   const categories = useCategories();
-  const phone = useMediaQuery(useTheme().breakpoints.down("sm"));
-  const [chosen, setChosen] = useState<Lens | null>(null);
-  // "Now" belongs to the phone; a wider window falls back to the week.
-  const lens: Lens = chosen && (phone || chosen !== "now") ? chosen : phone ? "now" : "week";
+  // The period is part of the budget, so it is the same on every device. A choice shows at
+  // once and is saved behind it.
+  const [chosen, setChosen] = useState<BudgetPeriod | null>(null);
+  const [confirmed, setConfirmed] = useState<BudgetPeriod | null>(null);
+  const period = chosen ?? plan?.liveBudgetPeriod ?? "month";
   const links = categories.data?.categories;
   const all = useMemo(
     () =>
@@ -55,43 +49,60 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
             categories: links,
             spending: spendingOf(ledger.entries),
             today,
+            period,
           })
         : null,
-    [plan, ledger.ready, ledger.entries, links, today],
+    [plan, ledger.ready, ledger.entries, links, today, period],
   );
   const refresh = useRefresh();
   const save = useMutation({
-    mutationFn: (settings: Pick<BudgetPlan, "liveBudgetExclusions" | "liveBudgetRollovers">) =>
+    mutationFn: (settings: Partial<BudgetPlan>) =>
       api.budget.save.mutate({
         plan: { ...plan!, ...settings },
         expectedVersion: data.budget!.version,
       }),
     onSuccess: () => refresh(),
   });
-  const actions = (row: CategoryBudget): RowActions => ({
+  const thisMonth = month(today.slice(0, 7));
+  const actions: DetailActions = {
     saving: save.isPending,
-    incompleteBefore: () =>
+    incompleteBefore: (row) =>
       row.since && row.since < range.from.slice(0, 7) ? range.from.slice(0, 7) : null,
-    onBehaviour: (behaviour) =>
-      save.mutate(withBudgetBehaviour(plan!, row.name, behaviour, month(today.slice(0, 7)))),
-    onCarriedIn: (carried) =>
-      save.mutate(withCarriedIn(plan!, row.name, carried, month(today.slice(0, 7)))),
-  });
+    onBehaviour: (row, behaviour) =>
+      save.mutate(withBudgetBehaviour(plan!, row.name, behaviour, thisMonth)),
+    onCarriedIn: (row, carried) => save.mutate(withCarriedIn(plan!, row.name, carried, thisMonth)),
+    onMove: (move) => save.mutate(withBudgetMove(plan!, move, today)),
+    onUndoMove: (move) => save.mutate(withoutBudgetMove(plan!, move)),
+  };
+  const choose = (next: BudgetPeriod) => {
+    setChosen(next);
+    setConfirmed(null);
+    save.mutate({ liveBudgetPeriod: next }, { onSuccess: () => setConfirmed(next) });
+  };
   const budgeted = !!plan && monthlyBudgets(plan).size > 0;
   const error = ledger.query.error ?? categories.error;
   return (
     <>
       <PageHeading title="Live budget">
-        {phone ? (
-          <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-            {new Date(`${today}T12:00:00`).toLocaleDateString("en-GB", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-            })}
-          </Typography>
-        ) : (
-          budgeted && <LensControl value={lens} options={["week", "month"]} onChange={setChosen} />
+        {budgeted && (
+          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px" }}>
+            {confirmed === period && (
+              <Typography
+                component="output"
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.75,
+                  fontSize: 12.5,
+                  color: "primary.main",
+                }}
+              >
+                <Icon name="check" size={14} width={2.2} />
+                Saved. Live budget opens by {period} from now on.
+              </Typography>
+            )}
+            <PeriodControl value={period} disabled={save.isPending} onChange={choose} />
+          </Box>
         )}
       </PageHeading>
       {!budgeted ? (
@@ -110,17 +121,15 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
       ) : !all ? (
         <Skeleton variant="rounded" height={320} />
       ) : (
-        <Stack sx={{ gap: { xs: 0, sm: 2.5 } }}>
-          {save.error && (
-            <Alert severity="error" sx={{ mb: { xs: 2, sm: 0 } }}>
-              {errorMessage(save.error)}
-            </Alert>
-          )}
-          {phone ? (
-            <PhoneBudget all={all} lens={lens} onLens={setChosen} actions={actions} />
-          ) : (
-            <BudgetList all={all} period={lens === "now" ? "week" : lens} actions={actions} />
-          )}
+        <Stack sx={{ gap: 2.5 }}>
+          {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
+          <Envelopes
+            all={all}
+            plan={plan!}
+            entries={ledger.entries}
+            today={today}
+            actions={actions}
+          />
           <Unbudgeted all={all} />
         </Stack>
       )}
@@ -142,7 +151,7 @@ function Unbudgeted({ all }: { readonly all: CategoryBudgets }) {
       variant="outlined"
       component="section"
       aria-label="No budget yet"
-      sx={{ px: { xs: 2, sm: 3 }, pt: 2.5, pb: 1, mt: { xs: 4, sm: 0 } }}
+      sx={{ px: { xs: 2, sm: 3 }, pt: 2.5, pb: 1 }}
     >
       <Box
         sx={{

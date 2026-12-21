@@ -1,23 +1,17 @@
-import { useState } from "react";
-import {
-  Alert,
-  Box,
-  InputAdornment,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from "@mui/material";
-import type { BudgetBehaviour, CategoryBudget, CategoryBudgets, Pence } from "@wealth/domain";
-import { moneyInput, readMoney, SignToggle } from "../../components/Fields";
+import { Box, ButtonBase, Paper, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import type { BudgetPeriod, CategoryBudget, CategoryBudgets } from "@wealth/domain";
+import { Icon } from "../../components/Icon";
+import { useNow } from "../../lib/useNow";
 import { categoryColour } from "../analysis/categoryColours";
 import { screenReaderOnly } from "../overview/widgets/Widget";
 import {
-  behaviourLabels,
-  monthName,
-  weekViews,
-  type Lens,
-  type RowView,
+  countdown,
+  freeNow,
+  periodSteps,
+  periodWords,
+  summary,
+  tickingParts,
+  type EnvelopeView,
   type Tone,
 } from "./liveBudgetModel";
 
@@ -25,297 +19,370 @@ export const toneColour: Record<Tone, string> = {
   ok: "primary.main",
   ahead: "warning.main",
   over: "error.main",
-  neutral: "var(--series-none)",
+  neutral: "text.secondary",
 };
-const lensLabels: Record<Lens, string> = { now: "Now", week: "Week", month: "Month" };
+const periodLabels: Record<BudgetPeriod, string> = { week: "Week", month: "Month" };
+const WELL = 104;
 
 // A budget category takes the colour of the first transaction category linked to it.
-export function Dot({ row }: { readonly row: Pick<CategoryBudget, "categoryIds"> }) {
+export const envelopeColour = (row: Pick<CategoryBudget, "categoryIds">) =>
+  categoryColour(row.categoryIds[0]);
+export function Dot({
+  row,
+  size = 10,
+}: {
+  readonly row: Pick<CategoryBudget, "categoryIds">;
+  readonly size?: number;
+}) {
   return (
     <Box
       aria-hidden
       sx={{
-        width: 10,
-        height: 10,
-        borderRadius: "3px",
+        width: size,
+        height: size,
+        borderRadius: `${size * 0.3}px`,
         flexShrink: 0,
-        bgcolor: categoryColour(row.categoryIds[0]),
+        bgcolor: envelopeColour(row),
       }}
     />
   );
 }
 
-export function LensControl({
+export function PeriodControl({
   value,
-  options,
-  fullWidth = false,
+  disabled,
   onChange,
 }: {
-  readonly value: Lens;
-  readonly options: readonly Lens[];
-  readonly fullWidth?: boolean;
-  readonly onChange: (lens: Lens) => void;
+  readonly value: BudgetPeriod;
+  readonly disabled: boolean;
+  readonly onChange: (period: BudgetPeriod) => void;
 }) {
   return (
     <ToggleButtonGroup
       exclusive
-      fullWidth={fullWidth}
       value={value}
-      onChange={(_, next: Lens | null) => next && onChange(next)}
-      aria-label="Show budgets by"
+      disabled={disabled}
+      onChange={(_, next: BudgetPeriod | null) => next && onChange(next)}
+      aria-label="Everyday budgets start again every"
     >
-      {options.map((lens) => (
-        <ToggleButton key={lens} value={lens} sx={{ px: 2.25, fontSize: 13, minHeight: 36 }}>
-          {lensLabels[lens]}
+      {(Object.keys(periodLabels) as BudgetPeriod[]).map((period) => (
+        <ToggleButton key={period} value={period} sx={{ px: 2.25, fontSize: 13, minHeight: 36 }}>
+          {periodLabels[period]}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
   );
 }
 
-// Spending fills the track from the left. The mark is where today sits, and the hatched
-// stretch is money carried in from earlier months.
-export function BudgetBar({
-  view,
-  height = 8,
-}: {
-  readonly view: Pick<RowView, "fill" | "marker" | "carriedShare" | "tone" | "name" | "spentLabel">;
-  readonly height?: number;
-}) {
-  const percent = (value: number) => `${Math.max(0, Math.min(1, value)) * 100}%`;
-  const track = { bgcolor: "action.selected", borderRadius: `${height / 2}px` };
+// What has accrued and not been spent, to the second. Redrawn every frame, so kept on its own.
+function FreeNow({ all }: { readonly all: CategoryBudgets }) {
+  const { available, waiting } = freeNow(all, useNow("frame"));
+  const [whole, rest] = tickingParts(available);
   return (
-    <Box sx={{ position: "relative" }}>
-      <Box aria-hidden sx={{ position: "relative", display: "flex", gap: "2px", height }}>
-        {view.carriedShare > 0 && (
-          <Box
+    <Typography
+      color="text.secondary"
+      role="timer"
+      aria-live="off"
+      sx={{ fontSize: 13, mt: 0.5, textWrap: "pretty" }}
+    >
+      {available > 0 ? (
+        <>
+          <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>
+            {whole}
+            <Box component="span" sx={{ opacity: 0.5, fontSize: "0.8em" }}>
+              {rest}
+            </Box>
+          </Box>{" "}
+          free to spend right now
+        </>
+      ) : (
+        (waiting ?? `Nothing more is free until it refills ${periodWords(all).refillShort}`)
+      )}
+    </Typography>
+  );
+}
+
+const stepColour = {
+  past: "var(--series-none)",
+  current: "text.primary",
+  future: "action.selected",
+};
+// What is left across the everyday envelopes, how far through the period today is, and when
+// they all fill up again.
+export function Summary({ all }: { readonly all: CategoryBudgets }) {
+  const total = summary(all);
+  const words = periodWords(all);
+  const until = countdown(all, useNow(60000));
+  return (
+    <Paper
+      variant="outlined"
+      component="section"
+      aria-label={`Left to spend this ${all.period}`}
+      sx={{
+        px: { xs: 2.5, sm: 3.5 },
+        py: 2.75,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "20px 44px",
+      }}
+    >
+      <Box sx={{ flex: "0 1 auto", minWidth: 0 }}>
+        <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+          {total.count ? total.label : `Nothing resets each ${all.period} yet`}
+        </Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25 }}>
+          <Typography
             sx={{
-              ...track,
-              flex: `0 0 ${percent(view.carriedShare)}`,
-              color: "text.secondary",
-              backgroundImage:
-                "repeating-linear-gradient(135deg, color-mix(in srgb, currentColor 45%, transparent) 0 2px, transparent 2px 6px)",
+              fontSize: { xs: 40, sm: 44 },
+              fontWeight: 600,
+              letterSpacing: "-1.4px",
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+              color: total.over ? "error.main" : "text.primary",
             }}
-          />
-        )}
-        <Box sx={{ ...track, flex: 1 }} />
+          >
+            {total.value}
+          </Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 15, whiteSpace: "nowrap" }}>
+            {total.of}
+          </Typography>
+        </Box>
+        {total.count > 0 && <FreeNow all={all} />}
+      </Box>
+      <Box aria-hidden sx={{ flex: "1 1 260px", minWidth: 0, display: "flex", gap: 0.75 }}>
+        {periodSteps(all).map((step) => (
+          <Box key={step.label} sx={{ flex: step.size, minWidth: 0, display: "grid", gap: 0.9 }}>
+            <Box
+              sx={{
+                height: 6,
+                borderRadius: "3px",
+                bgcolor: stepColour[step.state as keyof typeof stepColour],
+              }}
+            />
+            <Typography
+              noWrap
+              sx={{
+                fontSize: 12,
+                fontWeight: step.state === "current" ? 700 : 400,
+                color: step.state === "current" ? "text.primary" : "text.secondary",
+              }}
+            >
+              {step.label}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+      <Box sx={{ flex: "0 1 auto", display: "flex", alignItems: "center", gap: 1.5 }}>
+        <Box
+          aria-hidden
+          sx={{
+            width: 40,
+            height: 40,
+            borderRadius: "12px",
+            flexShrink: 0,
+            display: "grid",
+            placeItems: "center",
+            color: "primary.main",
+            bgcolor: "var(--app-accent-soft)",
+          }}
+        >
+          <Icon name="refresh" size={18} />
+        </Box>
+        <Box>
+          <Typography sx={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}>
+            {words.refillTitle}
+          </Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
+            {until}
+          </Typography>
+        </Box>
+      </Box>
+    </Paper>
+  );
+}
+
+// The well under a tile: money drains out of it as it is spent, and the dashed line is where
+// the level should be by tonight.
+function Well({ view, colour }: { readonly view: EnvelopeView; readonly colour: string }) {
+  const level = view.level > 0 ? Math.max(6, Math.round(view.level * WELL)) : 0;
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        position: "relative",
+        height: WELL,
+        bgcolor: "var(--app-inset)",
+        borderTop: 1,
+        borderColor: "divider",
+      }}
+    >
+      <Box
+        sx={{
+          position: "absolute",
+          inset: "auto 0 0 0",
+          height: level,
+          bgcolor: `color-mix(in srgb, ${colour} 26%, transparent)`,
+          boxShadow: level ? `inset 0 2px 0 ${colour}` : "none",
+          transition: "height .5s cubic-bezier(.2,.8,.2,1)",
+        }}
+      />
+      {view.over && (
         <Box
           sx={{
             position: "absolute",
-            inset: "0 auto 0 0",
-            width: percent(view.fill),
-            borderRadius: `${height / 2}px`,
-            bgcolor: toneColour[view.tone],
+            inset: "auto 0 0 0",
+            height: 12,
+            color: "error.main",
+            opacity: 0.85,
+            backgroundImage:
+              "repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 8px)",
           }}
         />
-        {view.marker !== null && (
-          <Box
-            sx={{
-              position: "absolute",
-              top: -4,
-              bottom: -4,
-              left: `calc(${percent(view.marker)} - 1px)`,
-              width: 2,
-              borderRadius: "1px",
-              bgcolor: "text.primary",
-              boxShadow: "0 0 0 2px var(--paper-bg)",
-            }}
-          />
-        )}
-      </Box>
-      <Box component="span" sx={screenReaderOnly}>
-        {view.name}: {view.spentLabel}
-      </Box>
+      )}
+      {view.pace !== null && (
+        <Box
+          sx={{
+            position: "absolute",
+            inset: "auto 0 0 0",
+            bottom: Math.round(view.pace * WELL),
+            borderTop: "1.5px dashed",
+            borderColor: "text.secondary",
+            opacity: 0.6,
+          }}
+        />
+      )}
     </Box>
   );
 }
 
-function CarriedInField({
-  label,
-  carried,
-  disabled,
-  onCommit,
-}: {
-  readonly label: string;
-  readonly carried: Pence;
-  readonly disabled: boolean;
-  readonly onCommit: (value: Pence) => void;
-}) {
-  const [draft, setDraft] = useState(() => moneyInput(carried));
-  const [error, setError] = useState<string | null>(null);
-  const commit = () => {
-    try {
-      const value = readMoney(draft, label);
-      setError(null);
-      if (value !== carried) onCommit(value);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Enter an amount.");
-    }
-  };
-  return (
-    <TextField
-      label={label}
-      value={draft}
-      disabled={disabled}
-      size="small"
-      error={!!error}
-      helperText={error ?? "Changing this restarts the pot from this month."}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
-      slotProps={{
-        input: {
-          startAdornment: (
-            <InputAdornment position="start">
-              <SignToggle value={draft} onChange={setDraft} label={label} />£
-            </InputAdornment>
-          ),
-        },
-        htmlInput: { inputMode: "decimal" },
-      }}
-      sx={{ maxWidth: 320, mt: 1 }}
-    />
-  );
-}
-
-const heading = { fontSize: 12.5, color: "text.secondary" } as const;
-
-// How a category's figure adds up, and what happens to it when the month ends.
-export function BudgetDetail({
-  all,
+export function EnvelopeTile({
   row,
   view,
-  saving,
-  showWeeks,
-  incompleteBefore,
-  onBehaviour,
-  onCarriedIn,
+  selected,
+  onSelect,
 }: {
-  readonly all: CategoryBudgets;
   readonly row: CategoryBudget;
-  readonly view: RowView;
-  readonly saving: boolean;
-  readonly showWeeks: boolean;
-  // The first month the loaded transactions cover, when a pot started before it.
-  readonly incompleteBefore: string | null;
-  readonly onBehaviour: (behaviour: BudgetBehaviour) => void;
-  readonly onCarriedIn: (value: Pence) => void;
+  readonly view: EnvelopeView;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
 }) {
-  const carriedLabel = `Carried in at the start of ${monthName(all.month)}`;
   return (
-    <Box sx={{ display: "flex", flexWrap: "wrap", gap: { xs: 3, md: 5 } }}>
-      <Box
-        sx={{ flex: "1 1 300px", minWidth: 0, display: "grid", gap: 1.75, alignContent: "start" }}
-      >
-        <Typography sx={heading}>How this adds up</Typography>
-        <Box component="dl" sx={{ m: 0 }}>
-          {view.terms.map((term, index) => (
-            <Box
-              key={term.label}
-              sx={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 2,
-                py: 0.9,
-                borderTop: index ? 1 : 0,
-                borderColor: "divider",
-                fontWeight: term.total ? 600 : 400,
-              }}
-            >
-              <Box component="dt" sx={{ color: term.total ? "text.primary" : "text.secondary" }}>
-                {term.label}
-              </Box>
-              <Box component="dd" sx={{ m: 0, whiteSpace: "nowrap" }}>
-                {term.value}
-              </Box>
-            </Box>
-          ))}
+    <ButtonBase
+      aria-pressed={selected}
+      onClick={onSelect}
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "stretch",
+        textAlign: "left",
+        minWidth: 0,
+        borderRadius: "20px",
+        overflow: "hidden",
+        bgcolor: "background.paper",
+        border: 1,
+        borderColor: selected ? "text.secondary" : "divider",
+        boxShadow: (theme) => (selected ? `0 0 0 1px ${theme.palette.text.secondary}` : "none"),
+        transition: "transform .15s, border-color .15s",
+        "@media (hover: hover)": { "&:hover": { transform: "translateY(-2px)" } },
+      }}
+    >
+      <Box sx={{ px: { xs: 1.75, sm: 2.25 }, pt: 2, pb: 1.75, minWidth: 0, flex: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.1, minWidth: 0 }}>
+          <Dot row={row} />
+          <Typography noWrap sx={{ fontSize: 14.5, fontWeight: 550 }}>
+            {view.name}
+          </Typography>
         </Box>
-        {showWeeks && row.behaviour === "reset" && (
-          <Box
+        {/* The words after the figure drop to their own line on a narrow tile instead of being cut off. */}
+        <Box
+          sx={{
+            mt: 1.5,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            columnGap: 0.75,
+            color: view.over ? "error.main" : "text.primary",
+          }}
+        >
+          <Typography
+            component="span"
+            noWrap
             sx={{
-              display: "grid",
-              gridTemplateColumns: `repeat(${row.weeks.length}, minmax(0, 1fr))`,
-              gap: 1,
+              fontSize: { xs: 24, sm: 30 },
+              fontWeight: 600,
+              letterSpacing: "-.8px",
+              lineHeight: 1.15,
             }}
           >
-            {weekViews(all, row).map((week) => (
-              <Box key={week.label} sx={{ display: "grid", gap: 0.6, minWidth: 0 }}>
-                <Typography
-                  noWrap
-                  sx={{
-                    fontSize: 12,
-                    fontWeight: week.current ? 600 : 400,
-                    color: week.current ? "text.primary" : "text.secondary",
-                  }}
-                >
-                  {week.label}
-                </Typography>
-                <Box
-                  aria-hidden
-                  sx={{ height: 6, borderRadius: "3px", bgcolor: "action.selected" }}
-                >
-                  <Box
-                    sx={{
-                      height: "100%",
-                      width: `${week.fill * 100}%`,
-                      borderRadius: "3px",
-                      bgcolor: week.over ? "error.main" : "primary.main",
-                    }}
-                  />
-                </Box>
-                <Typography noWrap sx={{ fontSize: 12, color: "text.secondary" }}>
-                  {week.text}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        )}
-      </Box>
-      <Box
-        sx={{ flex: "1 1 300px", minWidth: 0, display: "grid", gap: 1.5, alignContent: "start" }}
-      >
-        <Typography sx={heading}>When the month ends</Typography>
-        <ToggleButtonGroup
-          exclusive
-          value={row.behaviour}
-          disabled={saving}
-          onChange={(_, next: BudgetBehaviour | null) => next && onBehaviour(next)}
-          aria-label={`What happens to ${row.name} when the month ends`}
-          sx={{ justifySelf: "start", maxWidth: "100%" }}
+            {view.amount}
+          </Typography>
+          {view.suffix && (
+            <Typography component="span" noWrap sx={{ fontSize: 14, fontWeight: 500 }}>
+              {view.suffix}
+            </Typography>
+          )}
+        </Box>
+        <Box
+          sx={{
+            mt: 0.4,
+            display: "flex",
+            flexWrap: "wrap",
+            columnGap: 0.6,
+            fontSize: 12.5,
+            lineHeight: 1.45,
+            color: "text.secondary",
+          }}
         >
-          {(Object.keys(behaviourLabels) as BudgetBehaviour[]).map((behaviour) => (
-            <ToggleButton key={behaviour} value={behaviour} sx={{ fontSize: 13, minHeight: 36 }}>
-              {behaviourLabels[behaviour]}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <Typography sx={{ fontSize: 13, lineHeight: 1.55, textWrap: "pretty" }}>
-          {view.explain}
-        </Typography>
-        {row.behaviour === "roll" && (
-          <CarriedInField
-            key={row.carried}
-            label={carriedLabel}
-            carried={row.carried}
-            disabled={saving}
-            onCommit={onCarriedIn}
-          />
-        )}
-        {row.behaviour === "roll" && incompleteBefore && (
-          <Alert severity="warning">
-            This pot started before {monthName(incompleteBefore)}, the earliest month loaded here,
-            so older spending is missing from it. Set what it carried in to bring it up to date.
-          </Alert>
-        )}
-        {!view.linked && (
-          <Alert severity="info">
-            No transaction category is linked to {row.name} yet, so nothing counts against it.
-          </Alert>
-        )}
+          <Box component="span" sx={{ fontWeight: 600, color: toneColour[view.tone] }}>
+            {view.status}
+          </Box>
+          <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }} aria-hidden>
+            ·
+          </Box>
+          <Box component="span">{view.detail}</Box>
+        </Box>
       </Box>
+      <Well view={view} colour={envelopeColour(row)} />
+      <Box component="span" sx={screenReaderOnly}>
+        {selected ? "Selected" : "Show details"}
+      </Box>
+    </ButtonBase>
+  );
+}
+
+export function SectionHeading({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children?: React.ReactNode;
+}) {
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "baseline",
+        justifyContent: "space-between",
+        gap: "4px 16px",
+        px: 0.5,
+      }}
+    >
+      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+        {title}
+      </Typography>
+      <Typography component="div" color="text.secondary" sx={{ fontSize: 12.5 }}>
+        {children}
+      </Typography>
     </Box>
   );
 }
+export const envelopeGrid = {
+  display: "grid",
+  gridTemplateColumns: {
+    xs: "repeat(2, minmax(0, 1fr))",
+    sm: "repeat(auto-fill, minmax(200px, 1fr))",
+  },
+  gap: 1.75,
+} as const;

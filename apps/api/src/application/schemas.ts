@@ -84,6 +84,20 @@ export const budgetInput = z.object({
       )
       .max(200)
       .default([]),
+    liveBudgetPeriod: z.enum(["week", "month"]).default("month"),
+    liveBudgetMoves: z
+      .array(
+        z.object({
+          period: z
+            .string()
+            .regex(/^\d{4}-\d{2}(-\d{2})?$/, "Use a YYYY-MM month or a YYYY-MM-DD Monday."),
+          from: z.string().trim().min(1).max(80),
+          to: z.string().trim().min(1).max(80),
+          amount: nonnegative,
+        }),
+      )
+      .max(500)
+      .default([]),
     salary: nonnegative,
     payFrequency: z.enum(payFrequencies),
     sideIncome: nonnegative,

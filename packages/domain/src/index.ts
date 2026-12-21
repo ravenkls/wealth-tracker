@@ -36,6 +36,7 @@ export type {
   TablePreferences,
   BudgetLine,
   BudgetPlan,
+  BudgetMove,
   BudgetRollover,
   ForecastAssumptions,
   Position,
@@ -58,13 +59,19 @@ export { trackBudget, monthPace, monthlyBudgets, liveBudgetAt } from "./budget-t
 export {
   categoryBudgets,
   budgetPosition,
+  budgetSpan,
   everydayTotals,
   monthWeeks,
+  periodShare,
   withBudgetBehaviour,
+  withBudgetMove,
   withCarriedIn,
+  withoutBudgetMove,
 } from "./category-budgets";
 export type {
   BudgetBehaviour,
+  BudgetPeriod,
+  BudgetSpan,
   BudgetWeek,
   CategoryBudget,
   CategoryBudgets,

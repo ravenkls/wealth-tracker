@@ -1,11 +1,14 @@
 import { expect, it } from "vitest";
 import {
   budgetPosition,
+  budgetSpan,
   categoryBudgets,
   everydayTotals,
   monthWeeks,
   withBudgetBehaviour,
+  withBudgetMove,
   withCarriedIn,
+  withoutBudgetMove,
 } from "./category-budgets";
 import { pence } from "./money";
 import { month } from "./month";
@@ -58,51 +61,126 @@ it("cuts Monday-to-Sunday weeks off at the edges of the month", () => {
   ]);
   expect(monthWeeks(month("2026-11")).at(0)).toEqual({ from: 1, to: 1 });
 });
-it("gives each week its share and carries earlier weeks into this one", () => {
-  const result = categoryBudgets({
+it("starts every week afresh with the same share, whatever earlier weeks spent", () => {
+  const input = {
     plan,
     categories,
     today: "2026-12-17",
     spending: [
+      spend("2026-11-30", "groceries", 4000),
       spend("2026-12-02", "groceries", 9000),
       spend("2026-12-09", "groceries", 9000),
       spend("2026-12-15", "groceries", 2500),
       spend("2026-12-17", "groceries", 500),
       spend("2026-12-18", "groceries", 99999),
-      spend("2026-11-30", "groceries", 4000),
     ],
+  };
+  const weekly = categoryBudgets({ ...input, period: "week" });
+  expect(weekly).toMatchObject({
+    month: "2026-12",
+    days: 31,
+    day: 17,
+    week: 2,
+    period: "week",
+    span: { key: "2026-12-14", from: "2026-12-14", to: "2026-12-20", days: 7, day: 4 },
   });
-  expect(result).toMatchObject({ month: "2026-12", days: 31, day: 17, week: 2 });
-  const food = result.budgets.find((row) => row.name === "Food")!;
-  // 20 of 31 days have accrued by Sunday (20000); 18000 went in earlier weeks.
+  const food = weekly.budgets.find((row) => row.name === "Food")!;
+  // 31000 a month is 372000 a year, or 7154 for each of 52 weeks. Last week went 1846 over
+  // and none of it comes off this week.
   expect(food).toMatchObject({
     behaviour: "reset",
     budget: 31000,
     categoryIds: ["groceries"],
     spent: 21000,
-    weekSpent: 3000,
-    weekShare: 7000,
-    weekAllowance: 2000,
+    share: 7154,
+    moved: 0,
+    allowance: 7154,
+    periodSpent: 3000,
     carried: 0,
     since: null,
   });
-  expect(food.weeks.map((week) => [week.share, week.spent])).toEqual([
-    [6000, 9000],
-    [7000, 9000],
-    [7000, 3000],
-    [7000, 0],
-    [4000, 0],
+  // History stops at the week of the first transaction.
+  expect(food.history.map((week) => [week.key, week.to, week.allowance, week.spent])).toEqual([
+    ["2026-11-30", "2026-12-06", 7154, 13000],
+    ["2026-12-07", "2026-12-13", 7154, 9000],
   ]);
-  expect(budgetPosition(result, food, "week")).toMatchObject({
-    allowance: 2000,
+  expect(budgetPosition(weekly, food)).toMatchObject({
+    allowance: 7154,
     spent: 3000,
-    left: -1000,
-    status: "over",
+    left: 4154,
+    elapsed: 4 / 7,
+    status: "on-track",
   });
-  expect(budgetPosition(result, food, "month")).toMatchObject({
-    allowance: 31000,
-    left: 10000,
-    status: "ahead",
+  expect(everydayTotals(weekly.budgets)).toEqual({ budget: 7154, spent: 3000 });
+
+  const monthly = categoryBudgets(input);
+  const whole = monthly.budgets.find((row) => row.name === "Food")!;
+  expect(monthly).toMatchObject({ period: "month", span: { key: "2026-12", days: 31, day: 17 } });
+  expect(whole).toMatchObject({ share: 31000, allowance: 31000, periodSpent: 21000 });
+  expect(whole.history.map((past) => [past.key, past.spent])).toEqual([["2026-11", 4000]]);
+  expect(budgetPosition(monthly, whole)).toMatchObject({ left: 10000, status: "ahead" });
+});
+it("keeps a week whole across the end of a month", () => {
+  expect(budgetSpan("week", "2027-01-01")).toEqual({
+    key: "2026-12-28",
+    from: "2026-12-28",
+    to: "2027-01-03",
+    days: 7,
+  });
+  expect(budgetSpan("month", "2027-02-10")).toMatchObject({ to: "2027-02-28", days: 28 });
+  const result = categoryBudgets({
+    plan,
+    categories,
+    today: "2027-01-01",
+    period: "week",
+    spending: [spend("2026-12-29", "groceries", 1000), spend("2027-01-01", "groceries", 500)],
+  });
+  expect(result.span.day).toBe(5);
+  expect(result.budgets.find((row) => row.name === "Food")).toMatchObject({
+    spent: 500,
+    periodSpent: 1500,
+  });
+});
+it("moves money between everyday budgets for one period only", () => {
+  const moving = {
+    ...plan,
+    expenses: [...plan.expenses, line("Fun", 5200)],
+    liveBudgetMoves: [
+      { period: "2026-12-14", from: "fun", to: "Food", amount: pence(1000) },
+      { period: "2026-12-07", from: "Food", to: "Fun", amount: pence(500) },
+      { period: "2026-12", from: "Fun", to: "Food", amount: pence(2000) },
+      // A pot is not an everyday budget, so nothing comes out of it.
+      { period: "2026-12-14", from: "Holidays", to: "Food", amount: pence(9999) },
+    ],
+  } as BudgetPlan;
+  const input = {
+    plan: moving,
+    categories: [...categories, { id: "games", name: "Games", budgetCategory: "Fun" }],
+    today: "2026-12-17",
+    spending: [spend("2026-12-08", "games", 1600), spend("2026-12-15", "groceries", 8000)],
+  };
+  const weekly = categoryBudgets({ ...input, period: "week" });
+  const row = (all: typeof weekly, name: string) => all.budgets.find((item) => item.name === name)!;
+  expect(row(weekly, "Food")).toMatchObject({ share: 7154, moved: 1000, allowance: 8154 });
+  expect(row(weekly, "Fun")).toMatchObject({ share: 1200, moved: -1000, allowance: 200 });
+  expect(row(weekly, "Fun").history.at(-1)).toMatchObject({ allowance: 1700, spent: 1600 });
+  expect(row(weekly, "Holidays")).toMatchObject({ moved: 0, allowance: 30000 });
+  // The total across everyday budgets is unchanged by a move.
+  expect(everydayTotals(weekly.budgets).budget).toBe(7154 + 1200);
+  const monthly = categoryBudgets(input);
+  expect(row(monthly, "Food")).toMatchObject({ moved: 2000, allowance: 33000 });
+
+  const move = { period: "2026-12-14", from: "Fun", to: "Food", amount: pence(300) };
+  const old = { period: "2026-05", from: "Fun", to: "Food", amount: pence(100) };
+  const recent = { period: "2026-06", from: "Fun", to: "Food", amount: pence(100) };
+  expect(withBudgetMove({ liveBudgetMoves: [old, recent] }, move, "2026-12-17")).toEqual({
+    liveBudgetMoves: [recent, move],
+  });
+  expect(withBudgetMove({}, { ...move, amount: pence(0) }, "2026-12-17").liveBudgetMoves).toEqual(
+    [],
+  );
+  expect(withoutBudgetMove({ liveBudgetMoves: [move, recent, move] }, move)).toEqual({
+    liveBudgetMoves: [move, recent],
   });
 });
 it("rolls unspent and overspent months into a pot from its first month", () => {

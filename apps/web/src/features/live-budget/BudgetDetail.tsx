@@ -1,0 +1,392 @@
+import { useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  ButtonBase,
+  InputAdornment,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import type {
+  BudgetBehaviour,
+  BudgetMove,
+  BudgetPlan,
+  CategoryBudget,
+  CategoryBudgets,
+  Pence,
+} from "@wealth/domain";
+import { moneyInput, readMoney, SignToggle } from "../../components/Fields";
+import { Icon } from "../../components/Icon";
+import { useNow } from "../../lib/useNow";
+import type { LedgerEntry } from "../analysis/ledgerModel";
+import {
+  behaviourLabels,
+  donors,
+  envelopeView,
+  historyView,
+  monthName,
+  movesFor,
+  nowView,
+  spentList,
+} from "./liveBudgetModel";
+import { Dot } from "./parts";
+
+export interface DetailActions {
+  readonly saving: boolean;
+  // The first month the loaded transactions cover, when a pot started before it.
+  readonly incompleteBefore: (row: CategoryBudget) => string | null;
+  readonly onBehaviour: (row: CategoryBudget, behaviour: BudgetBehaviour) => void;
+  readonly onCarriedIn: (row: CategoryBudget, value: Pence) => void;
+  readonly onMove: (move: BudgetMove) => void;
+  readonly onUndoMove: (move: BudgetMove) => void;
+}
+
+function CarriedInField({
+  label,
+  carried,
+  disabled,
+  onCommit,
+}: {
+  readonly label: string;
+  readonly carried: Pence;
+  readonly disabled: boolean;
+  readonly onCommit: (value: Pence) => void;
+}) {
+  const [draft, setDraft] = useState(() => moneyInput(carried));
+  const [error, setError] = useState<string | null>(null);
+  const commit = () => {
+    try {
+      const value = readMoney(draft, label);
+      setError(null);
+      if (value !== carried) onCommit(value);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Enter an amount.");
+    }
+  };
+  return (
+    <TextField
+      label={label}
+      value={draft}
+      disabled={disabled}
+      size="small"
+      error={!!error}
+      helperText={error ?? "Changing this restarts the pot from this month."}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+      slotProps={{
+        input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SignToggle value={draft} onChange={setDraft} label={label} />£
+            </InputAdornment>
+          ),
+        },
+        htmlInput: { inputMode: "decimal" },
+      }}
+      sx={{ mt: 1 }}
+    />
+  );
+}
+
+const heading = { fontSize: 12.5, color: "text.secondary" } as const;
+const line = { borderTop: 1, borderColor: "divider" } as const;
+
+// One envelope up close: what came out of it, how to cover an overspend, how earlier weeks
+// went, and how it behaves when the period ends.
+export function BudgetDetail({
+  all,
+  row,
+  plan,
+  entries,
+  today,
+  actions,
+}: {
+  readonly all: CategoryBudgets;
+  readonly row: CategoryBudget;
+  readonly plan: Pick<BudgetPlan, "liveBudgetMoves">;
+  readonly entries: readonly LedgerEntry[];
+  readonly today: string;
+  readonly actions: DetailActions;
+}) {
+  const now = useNow(60000);
+  const view = envelopeView(all, row);
+  const everyday = row.behaviour === "reset";
+  const cover = donors(all, row);
+  const moved = movesFor(plan, all, row);
+  const spent = spentList(entries, all, row, today);
+  const history = historyView(all, row);
+  const incompleteBefore = actions.incompleteBefore(row);
+  return (
+    <Box sx={{ display: "grid", gap: 2.5, minWidth: 0 }}>
+      <Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+          <Dot row={row} size={12} />
+          <Typography
+            component="h2"
+            noWrap
+            sx={{ fontSize: 19, fontWeight: 650, letterSpacing: "-.3px" }}
+          >
+            {row.name}
+          </Typography>
+        </Box>
+        <Typography
+          sx={{
+            mt: 1.25,
+            fontSize: 34,
+            fontWeight: 600,
+            letterSpacing: "-1px",
+            lineHeight: 1.2,
+            color: view.over ? "error.main" : "text.primary",
+          }}
+        >
+          {view.amount}
+          {view.suffix && (
+            <Box component="span" sx={{ fontSize: 15, fontWeight: 500, letterSpacing: 0, ml: 0.9 }}>
+              {view.suffix}
+            </Box>
+          )}
+        </Typography>
+        <Typography color="text.secondary" sx={{ fontSize: 13, textWrap: "pretty" }}>
+          {view.caption}
+          {everyday && !view.over && ` ${nowView(all, row, now).status}.`}
+        </Typography>
+      </Box>
+
+      {cover.length > 0 && (
+        <Box
+          sx={{
+            p: 1.75,
+            display: "grid",
+            gap: 1.25,
+            borderRadius: "14px",
+            border: 1,
+            borderColor: "divider",
+            bgcolor: "var(--app-inset)",
+          }}
+        >
+          <Box>
+            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+              Cover it from another envelope
+            </Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 12.5, textWrap: "pretty" }}>
+              Moves this {all.period}’s money only. Both go back to normal when they refill.
+            </Typography>
+          </Box>
+          {cover.map((donor) => (
+            <ButtonBase
+              key={donor.name}
+              disabled={actions.saving}
+              aria-label={donor.label}
+              onClick={() => actions.onMove(donor.move)}
+              sx={{
+                minHeight: 44,
+                px: 1.5,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1.5,
+                borderRadius: "12px",
+                border: 1,
+                borderColor: "var(--app-line-strong)",
+                bgcolor: "background.paper",
+                "&:hover": { borderColor: "primary.main" },
+                "&.Mui-disabled": { opacity: 0.5 },
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.1, minWidth: 0 }}>
+                <Dot row={donor} size={9} />
+                <Typography noWrap sx={{ fontWeight: 550 }}>
+                  {donor.name}
+                </Typography>
+              </Box>
+              <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
+                {donor.spare}
+              </Typography>
+            </ButtonBase>
+          ))}
+        </Box>
+      )}
+
+      {moved.map(({ move, text }, index) => (
+        <Box
+          key={index}
+          sx={{
+            px: 1.5,
+            py: 1.1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1.5,
+            borderRadius: "12px",
+            border: 1,
+            borderColor: "color-mix(in srgb, var(--app-accent) 30%, transparent)",
+            bgcolor: "var(--app-accent-soft)",
+          }}
+        >
+          <Typography sx={{ fontSize: 12.5, textWrap: "pretty" }}>{text}</Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={actions.saving}
+            onClick={() => actions.onUndoMove(move)}
+            sx={{ flexShrink: 0 }}
+          >
+            Undo
+          </Button>
+        </Box>
+      ))}
+
+      {!view.linked ? (
+        <Alert severity="info">
+          No transaction category is linked to {row.name} yet, so nothing counts against it.
+        </Alert>
+      ) : (
+        <Box>
+          <Typography sx={{ ...heading, pb: 0.75 }}>{spent.title}</Typography>
+          {spent.items.map((item) => (
+            <Box
+              key={item.key}
+              sx={{
+                ...line,
+                display: "flex",
+                alignItems: "baseline",
+                justifyContent: "space-between",
+                gap: 1.5,
+                py: 1.1,
+              }}
+            >
+              <Typography noWrap sx={{ minWidth: 0 }}>
+                <Box component="span" sx={{ color: "text.secondary", mr: 1.25 }}>
+                  {item.when}
+                </Box>
+                {item.what}
+              </Typography>
+              <Typography sx={{ whiteSpace: "nowrap" }}>{item.amount}</Typography>
+            </Box>
+          ))}
+          {(spent.more > 0 || !spent.items.length) && (
+            <Typography color="text.secondary" sx={{ ...line, py: 1.1 }}>
+              {spent.items.length ? `and ${spent.more} earlier` : "Nothing spent yet."}
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {everyday && history.cells.length > 0 && (
+        <Box>
+          <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, pb: 1 }}>
+            <Typography sx={heading}>{history.title}</Typography>
+            <Typography sx={heading}>{history.kept}</Typography>
+          </Box>
+          <Box component="ul" sx={{ m: 0, p: 0, listStyle: "none", display: "flex", gap: 0.75 }}>
+            {history.cells.map((cell) => (
+              <Tooltip key={cell.key} title={cell.label}>
+                <Box
+                  component="li"
+                  aria-label={cell.label}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 28,
+                    borderRadius: "7px",
+                    display: "grid",
+                    placeItems: "center",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: cell.kept ? "primary.main" : "error.main",
+                    bgcolor: cell.kept ? "var(--app-accent-soft)" : "var(--app-neg-soft)",
+                  }}
+                >
+                  {cell.kept ? <Icon name="check" size={14} width={2.4} /> : "over"}
+                </Box>
+              </Tooltip>
+            ))}
+          </Box>
+        </Box>
+      )}
+
+      {(row.behaviour === "roll" || row.moved !== 0) && (
+        <Box>
+          <Typography sx={{ ...heading, pb: 0.75 }}>How this adds up</Typography>
+          <Box component="dl" sx={{ m: 0 }}>
+            {view.terms.map((term) => (
+              <Box
+                key={term.label}
+                sx={{
+                  ...line,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 2,
+                  py: 0.9,
+                  fontWeight: term.total ? 600 : 400,
+                }}
+              >
+                <Box component="dt" sx={{ color: term.total ? "text.primary" : "text.secondary" }}>
+                  {term.label}
+                </Box>
+                <Box component="dd" sx={{ m: 0, whiteSpace: "nowrap" }}>
+                  {term.value}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
+
+      <Box sx={{ ...line, pt: 2, display: "grid", gap: 1.5 }}>
+        <Typography sx={heading}>How this budget behaves</Typography>
+        <ToggleButtonGroup
+          exclusive
+          fullWidth
+          value={row.behaviour}
+          disabled={actions.saving}
+          onChange={(_, next: BudgetBehaviour | null) => next && actions.onBehaviour(row, next)}
+          aria-label={`How ${row.name} behaves`}
+        >
+          {(Object.keys(behaviourLabels) as BudgetBehaviour[]).map((behaviour) => (
+            <ToggleButton
+              key={behaviour}
+              value={behaviour}
+              sx={{ px: 0.5, fontSize: 12.5, minHeight: 36, whiteSpace: "nowrap" }}
+            >
+              {behaviourLabels[behaviour]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.25 }}>
+          <Box sx={{ display: "flex", flexShrink: 0, mt: "1px", color: "primary.main" }}>
+            <Icon name="refresh" size={15} />
+          </Box>
+          <Typography
+            color="text.secondary"
+            sx={{ fontSize: 12.5, lineHeight: 1.5, textWrap: "pretty" }}
+          >
+            {view.explain}
+          </Typography>
+        </Box>
+        {row.behaviour === "roll" && (
+          <CarriedInField
+            key={row.carried}
+            label={`Carried in at the start of ${monthName(all.month)}`}
+            carried={row.carried}
+            disabled={actions.saving}
+            onCommit={(value) => actions.onCarriedIn(row, value)}
+          />
+        )}
+        {row.behaviour === "roll" && incompleteBefore && (
+          <Alert severity="warning">
+            This pot started before {monthName(incompleteBefore)}, the earliest month loaded here,
+            so older spending is missing from it. Set what it carried in to bring it up to date.
+          </Alert>
+        )}
+      </Box>
+    </Box>
+  );
+}

@@ -1,37 +1,47 @@
 import {
   budgetPosition,
+  canonicalCategory,
   formatGbp,
   liveBudgetAt,
   pence,
   type BudgetBehaviour,
+  type BudgetMove,
   type BudgetPlan,
+  type BudgetSpan,
   type CategoryBudget,
   type CategoryBudgets,
 } from "@wealth/domain";
 import { formatPounds } from "../../lib/money";
-import { analysisWindow, fetchRange, HISTORY, shiftMonth } from "../analysis/ledgerModel";
+import {
+  analysisWindow,
+  entryRole,
+  fetchRange,
+  HISTORY,
+  shiftMonth,
+  type LedgerEntry,
+} from "../analysis/ledgerModel";
 
-export type Period = "week" | "month";
-export type Lens = "now" | Period;
 export type Tone = "ok" | "ahead" | "over" | "neutral";
 export interface Term {
   label: string;
   value: string;
   total?: boolean;
 }
-export interface RowView {
+export interface EnvelopeView {
   name: string;
   behaviour: BudgetBehaviour;
   linked: boolean;
-  caption: string;
-  spentLabel: string;
-  headline: string;
+  // The figure, the word after it, and the line under it on a tile.
+  amount: string;
+  suffix: string;
   status: string;
+  detail: string;
   tone: Tone;
-  // Shares of the bar: how much is spent, where today sits and how much was carried in.
-  fill: number;
-  marker: number | null;
-  carriedShare: number;
+  over: boolean;
+  // How full the envelope is, and where the level should be by tonight for one that is paced.
+  level: number;
+  pace: number | null;
+  caption: string;
   terms: Term[];
   explain: string;
 }
@@ -43,17 +53,20 @@ export const behaviourLabels: Record<BudgetBehaviour, string> = {
   roll: "Rolls over",
   fixed: "Fixed bill",
 };
-export const monthName = (value: string) =>
-  new Date(`${value}-01T00:00:00Z`).toLocaleDateString("en-GB", {
-    month: "long",
-    timeZone: "UTC",
-  });
+const at = (date: string) => new Date(`${date}T00:00:00Z`);
+const dated = (date: string, options: Intl.DateTimeFormatOptions) =>
+  at(date).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
+export const monthName = (value: string) => dated(`${value}-01`, { month: "long" });
+const dayNumber = (date: string) => Number(date.slice(8, 10));
+const dayAfter = (date: string) =>
+  new Date(at(date).getTime() + 86400000).toISOString().slice(0, 10);
 // Whole pounds at a glance, but pence once an amount is under a pound so it never reads as £0.
 const pounds = (value: number) =>
   value !== 0 && Math.abs(value) < 100 ? formatGbp(pence(value)) : formatPounds(value);
 const exact = (value: number) => formatGbp(pence(Math.abs(value)));
 const share = (part: number, whole: number) =>
-  whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 1;
+  whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 0;
+const sameName = (a: string, b: string) => canonicalCategory(a, [b]) === b;
 
 // The window Overview and Analysis already load, widened to reach the oldest pot's first month.
 export function ledgerRange(today: string, plan: Pick<BudgetPlan, "liveBudgetRollovers"> | null) {
@@ -67,32 +80,48 @@ export function ledgerRange(today: string, plan: Pick<BudgetPlan, "liveBudgetRol
   return { from: `${oldest < earliest ? earliest : oldest}-01`, to: shared.to };
 }
 
-export function rowView(all: CategoryBudgets, row: CategoryBudget, period: Period): RowView {
+// "this week" or "this month", and the day everything that resets starts again.
+export function periodWords(all: Pick<CategoryBudgets, "period" | "span">) {
+  const next = dayAfter(all.span.to);
+  const week = all.period === "week";
+  return {
+    unit: all.period,
+    refillShort: week ? "Mon" : dated(next, { day: "numeric", month: "short" }),
+    refillDay: week
+      ? `Monday ${dated(next, { day: "numeric", month: "long" })}`
+      : dated(next, { day: "numeric", month: "long" }),
+    refillTitle: week
+      ? "Refills Monday"
+      : `Refills ${dated(next, { day: "numeric", month: "long" })}`,
+  };
+}
+
+export function envelopeView(all: CategoryBudgets, row: CategoryBudget): EnvelopeView {
   const thisMonth = monthName(all.month);
   const next = monthName(shiftMonth(all.month, 1));
   const base = {
     name: row.name,
     behaviour: row.behaviour,
     linked: row.categoryIds.length > 0,
-    marker: null,
-    carriedShare: 0,
+    pace: null,
   };
   if (row.behaviour === "roll") {
     const total = row.budget + row.carried;
     const left = total - row.spent;
     return {
       ...base,
-      caption: `${pounds(row.budget)} a month · ${
+      amount: exact(left),
+      suffix: left < 0 ? "overdrawn" : "in the pot",
+      status: left < 0 ? "Owed" : "Pot",
+      detail: `rolls into ${next}`,
+      tone: left < 0 ? "over" : "neutral",
+      over: left < 0,
+      level: share(left, total),
+      caption: `${pounds(row.budget)} a month. ${
         row.carried < 0
           ? `${pounds(-row.carried)} overspent before ${thisMonth}`
           : `${pounds(row.carried)} carried in`
-      }`,
-      spentLabel: `${pounds(row.spent)} spent in ${thisMonth}`,
-      headline: pounds(Math.abs(left)),
-      status: left < 0 ? "overdrawn" : "in the pot",
-      tone: left < 0 ? "over" : "neutral",
-      fill: share(row.spent, total),
-      carriedShare: row.carried > 0 ? share(row.carried, total) : 0,
+      }, ${pounds(row.spent)} spent in ${thisMonth}.`,
       terms: [
         {
           label: `Carried in from ${monthName(shiftMonth(all.month, -1))}`,
@@ -111,166 +140,163 @@ export function rowView(all: CategoryBudgets, row: CategoryBudget, period: Perio
     const due = row.budget - row.spent;
     return {
       ...base,
-      caption: `${pounds(row.budget)} a month`,
-      spentLabel: `${pounds(row.spent)} of ${pounds(row.budget)} paid`,
-      headline: due > 0 ? pounds(due) : due < 0 ? `${pounds(-due)} over` : "Paid",
-      status: due > 0 ? "still to come" : due < 0 ? "more than budgeted" : `for ${thisMonth}`,
+      amount: due === 0 ? "Paid" : exact(due),
+      suffix: due > 0 ? "to come" : due < 0 ? "over" : "",
+      status: "Bill",
+      detail: `${pounds(row.spent)} of ${pounds(row.budget)} paid`,
       tone: due < 0 ? "over" : "neutral",
-      fill: share(row.spent, row.budget),
+      over: due < 0,
+      // A bill fills up as it is paid.
+      level: share(row.spent, row.budget),
+      caption: `${exact(row.spent)} of ${exact(row.budget)} paid for ${thisMonth}.`,
       terms: [
         { label: `${thisMonth}’s bills`, value: exact(row.budget) },
         { label: "Paid so far", value: `− ${exact(row.spent)}` },
         { label: due < 0 ? "Over" : "Still to come", value: exact(due), total: true },
       ],
       explain:
-        "Checked off as it is paid. A fixed bill is never paced by week and stays out of what is left to spend.",
+        "Checked off as it is paid. A fixed bill is never paced and stays out of what is left to spend.",
     };
   }
-  const { allowance, spent, left, elapsed, status } = budgetPosition(all, row, period);
-  const week = period === "week";
-  const earlier = row.weekAllowance - row.weekShare;
+  const { allowance, spent, left, elapsed, status } = budgetPosition(all, row);
+  const words = periodWords(all);
+  const week = all.period === "week";
+  const covered = left === 0 && row.moved > 0;
   return {
     ...base,
-    caption: week
-      ? `${pounds(row.weekShare)} a week${
-          earlier === 0
-            ? ""
-            : ` · ${earlier > 0 ? "+" : "−"}${pounds(Math.abs(earlier))} from earlier weeks`
-        }`
-      : `${pounds(row.budget)} a month`,
-    spentLabel: `${pounds(spent)} spent of ${pounds(Math.max(0, allowance))}`,
-    headline: left < 0 ? `${pounds(-left)} over` : `${pounds(left)} left`,
+    amount: exact(left),
+    suffix: left < 0 ? "over" : "left",
     status:
-      status === "over"
-        ? week
-          ? "over this week"
-          : "over budget"
-        : status === "ahead"
-          ? "ahead of pace"
-          : "on pace",
-    tone: status === "over" ? "over" : status === "ahead" ? "ahead" : "ok",
-    fill: share(spent, allowance),
-    marker: elapsed,
-    terms: week
-      ? [
-          { label: `This week’s share of ${exact(row.budget)}`, value: exact(row.weekShare) },
-          ...(earlier === 0
-            ? []
-            : [
-                {
-                  label: earlier > 0 ? "Unspent in earlier weeks" : "Overspent in earlier weeks",
-                  value: `${earlier > 0 ? "+" : "−"} ${exact(earlier)}`,
-                },
-              ]),
-          { label: "Spent this week", value: `− ${exact(spent)}` },
-          {
-            label: left < 0 ? "Over this week" : "Left this week",
-            value: exact(left),
-            total: true,
-          },
-        ]
-      : [
-          { label: `${thisMonth}’s budget`, value: exact(row.budget) },
-          { label: "Spent so far", value: `− ${exact(spent)}` },
-          { label: left < 0 ? "Over budget" : "Left this month", value: exact(left), total: true },
-        ],
-    explain: `Starts fresh at ${pounds(row.budget)} on 1 ${next}. Anything unspent stays in your account and an overspend is forgotten.`,
+      left < 0
+        ? `Refills ${words.refillShort}`
+        : covered
+          ? "Covered"
+          : spent === 0
+            ? "Untouched"
+            : status === "ahead"
+              ? "Ahead of pace"
+              : "On pace",
+    detail: `of ${exact(allowance)}`,
+    tone: left < 0 ? "over" : covered ? "neutral" : status === "ahead" ? "ahead" : "ok",
+    over: left < 0,
+    level: share(left, allowance),
+    pace: 1 - elapsed,
+    caption: `${exact(spent)} spent of ${exact(allowance)} this ${words.unit}.`,
+    terms: [
+      week
+        ? { label: `A week of ${exact(row.budget)} a month`, value: exact(row.share) }
+        : { label: `${thisMonth}’s budget`, value: exact(row.share) },
+      ...(row.moved === 0
+        ? []
+        : [
+            {
+              label: row.moved > 0 ? "Moved in from other envelopes" : "Moved out to cover others",
+              value: `${row.moved > 0 ? "+" : "−"} ${exact(row.moved)}`,
+            },
+          ]),
+      { label: `Spent this ${words.unit}`, value: `− ${exact(spent)}` },
+      {
+        label: left < 0 ? `Over this ${words.unit}` : `Left this ${words.unit}`,
+        value: exact(left),
+        total: true,
+      },
+    ],
+    explain: week
+      ? `Refills to ${exact(row.share)} on ${words.refillDay}, whatever happens this week. Nothing is carried over: unspent money stays in your account and an overspend is forgotten.`
+      : `Refills to ${exact(row.share)} on ${words.refillDay}. Anything unspent stays in your account and an overspend is forgotten.`,
   };
 }
 
 const everyday = (all: CategoryBudgets) => all.budgets.filter((row) => row.behaviour === "reset");
-const list = (names: readonly string[]) =>
-  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 // What is left across the budgets that reset, after the ones that went over.
-export function summary(all: CategoryBudgets, period: Period) {
-  const positions = everyday(all).map((row) => ({
-    name: row.name,
-    left: budgetPosition(all, row, period).left,
-  }));
-  const over = positions.filter((position) => position.left < 0).map((position) => position.name);
-  const count = positions.length;
+export function summary(all: CategoryBudgets) {
+  const rows = everyday(all);
+  const total = rows.reduce((sum, row) => sum + row.allowance, 0);
+  const left = rows.reduce((sum, row) => sum + row.allowance - row.periodSpent, 0);
   return {
-    left: positions.reduce((sum, position) => sum + position.left, 0),
-    note: !count
-      ? "No budgets reset each month yet"
-      : `across ${count} everyday ${count === 1 ? "budget" : "budgets"}${
-          over.length ? `, after ${list(over)} went over` : ", all within budget"
-        }`,
+    count: rows.length,
+    label: `${left < 0 ? "Over" : "Left"} this ${all.period}`,
+    value: exact(left),
+    over: left < 0,
+    of: `of ${exact(total)}`,
   };
 }
 // The days of this week, or the weeks of this month, with how far through them today is.
-export function periodStrip(all: CategoryBudgets, period: Period) {
-  const span = all.weeks[all.week]!;
-  const month = monthName(all.month);
-  const left = (period === "week" ? span.to : all.days) - all.day;
-  const [year, number] = all.month.split("-").map(Number);
-  const weekday = (day: number) =>
-    new Date(Date.UTC(year!, number! - 1, day)).toLocaleDateString("en-GB", {
-      weekday: "short",
-      timeZone: "UTC",
-    });
-  return {
-    label:
-      period === "week"
-        ? `Week ${all.week + 1} · ${span.from}–${span.to} ${month}`
-        : `${month} · day ${all.day} of ${all.days}`,
-    remaining: left === 0 ? "last day" : `${left} ${left === 1 ? "day" : "days"} after today`,
-    steps:
-      period === "week"
-        ? Array.from({ length: span.to - span.from + 1 }, (_, index) => span.from + index).map(
-            (day) => ({
-              label: weekday(day),
-              size: 1,
-              state: day < all.day ? "past" : day === all.day ? "current" : "future",
-            }),
-          )
-        : all.weeks.map((week, index) => ({
-            label: `W${index + 1} · ${week.from}–${week.to}`,
-            size: week.to - week.from + 1,
-            state: index < all.week ? "past" : index === all.week ? "current" : "future",
-          })),
+export function periodSteps(all: CategoryBudgets) {
+  const state = (from: number, to: number, now: number) =>
+    to < now ? "past" : from <= now ? "current" : "future";
+  return all.period === "week"
+    ? Array.from({ length: all.span.days }, (_, index) => ({
+        label: new Date(at(all.span.from).getTime() + index * 86400000).toLocaleDateString(
+          "en-GB",
+          { weekday: "short", timeZone: "UTC" },
+        ),
+        size: 1,
+        state: state(index + 1, index + 1, all.span.day),
+      }))
+    : all.weeks.map((week) => ({
+        label: week.from === week.to ? `${week.from}` : `${week.from}–${week.to}`,
+        size: week.to - week.from + 1,
+        state: state(week.from, week.to, all.day),
+      }));
+}
+// The first and last instants of a period, in local time.
+export function spanBounds(span: Pick<BudgetSpan, "from" | "to">) {
+  const local = (date: string, add: number) => {
+    const [year, month, day] = date.split("-").map(Number);
+    return new Date(year!, month! - 1, day! + add).getTime();
   };
+  return { start: local(span.from, 0), end: local(span.to, 1) };
 }
-// One week of an everyday budget against its share, for the strip inside an open row.
-export function weekViews(all: CategoryBudgets, row: CategoryBudget) {
-  return row.weeks.map((week, index) => {
-    const future = index > all.week;
-    return {
-      label: `W${index + 1} · ${week.from}–${week.to}`,
-      current: index === all.week,
-      text: future
-        ? `${pounds(week.share)} share`
-        : `${pounds(week.spent)} of ${pounds(week.share)}`,
-      fill: future ? 0 : share(week.spent, week.share),
-      over: week.spent > week.share,
-    };
-  });
-}
-
 const wait = (milliseconds: number) => {
   const minutes = Math.max(1, Math.ceil(milliseconds / 60000));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 };
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+// How long until everything that resets starts again.
+export function countdown(all: Pick<CategoryBudgets, "span">, now: number) {
+  const minutes = Math.max(1, Math.ceil((spanBounds(all.span).end - now) / 60000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  return days
+    ? `in ${plural(days, "day")}${hours ? ` ${plural(hours, "hour")}` : ""}`
+    : hours
+      ? `in ${plural(hours, "hour")}`
+      : `in ${plural(minutes, "minute")}`;
+}
 // What an everyday budget has accrued and not spent at this instant, as it ticks up.
-export function nowView(row: CategoryBudget, start: number, end: number, now: number) {
+export function nowView(all: CategoryBudgets, row: CategoryBudget, now: number) {
+  const { start, end } = spanBounds(all.span);
   const { available, resumesAt } = liveBudgetAt(
-    row,
+    { budget: row.allowance, spent: row.periodSpent },
     start,
     end,
     Math.min(Math.max(now, start), end),
   );
   return {
     available: Math.max(0, available),
+    resumesAt,
     status:
       resumesAt === null
-        ? "available now"
+        ? `${exact(Math.floor(Math.max(0, available)))} free right now`
         : resumesAt >= end
-          ? `over until ${new Date(end).toLocaleDateString("en-GB", { month: "long" })}`
-          : `spend again in ${wait(resumesAt - now)}`,
-    tone: (resumesAt === null ? "ok" : resumesAt >= end ? "over" : "ahead") as Tone,
-    fill: share(row.spent, row.budget),
+          ? `Nothing free until it refills ${periodWords(all).refillShort}`
+          : `Ahead of pace: free again in ${wait(resumesAt - now)}`,
+  };
+}
+// Across every everyday budget: what is free now, or when the first of them frees up.
+export function freeNow(all: CategoryBudgets, now: number) {
+  const views = everyday(all).map((row) => ({ name: row.name, ...nowView(all, row, now) }));
+  const available = views.reduce((sum, view) => sum + view.available, 0);
+  const { end } = spanBounds(all.span);
+  const soonest = views
+    .filter((view) => view.resumesAt !== null && view.resumesAt < end)
+    .sort((a, b) => a.resumesAt! - b.resumesAt!)[0];
+  return {
+    available,
+    waiting: soonest ? `${soonest.name} frees up in ${wait(soonest.resumesAt! - now)}` : null,
   };
 }
 // Pounds and pence, then the digits that are too small to spend but show the figure moving.
@@ -281,5 +307,111 @@ export function tickingParts(value: number) {
     text.slice(-3),
   ] as const;
 }
-export const nowTotal = (all: CategoryBudgets, start: number, end: number, now: number) =>
-  everyday(all).reduce((sum, row) => sum + nowView(row, start, end, now).available, 0);
+
+// The envelopes with enough to spare to cover an overspent one, fullest first.
+export function donors(all: CategoryBudgets, row: CategoryBudget) {
+  const need = row.periodSpent - row.allowance;
+  if (row.behaviour !== "reset" || need <= 0) return [];
+  return everyday(all)
+    .map((other) => ({ row: other, spare: other.allowance - other.periodSpent }))
+    .filter((other) => other.row.name !== row.name && other.spare > 0)
+    .sort((a, b) => b.spare - a.spare)
+    .slice(0, 3)
+    .map((other) => ({
+      name: other.row.name,
+      categoryIds: other.row.categoryIds,
+      spare: `${exact(other.spare)} spare`,
+      label:
+        other.spare >= need
+          ? `Cover ${exact(need)} from ${other.row.name}`
+          : `Move ${exact(other.spare)} from ${other.row.name}`,
+      move: {
+        period: all.span.key,
+        from: other.row.name,
+        to: row.name,
+        amount: pence(Math.min(other.spare, need)),
+      } satisfies BudgetMove,
+    }));
+}
+// The moves in this period that this envelope took part in, as sentences that can be undone.
+export function movesFor(
+  plan: Pick<BudgetPlan, "liveBudgetMoves">,
+  all: CategoryBudgets,
+  row: CategoryBudget,
+) {
+  if (row.behaviour !== "reset") return [];
+  const names = everyday(all).map((other) => other.name);
+  return (plan.liveBudgetMoves ?? [])
+    .filter(
+      (move) =>
+        move.period === all.span.key &&
+        (sameName(move.from, row.name) || sameName(move.to, row.name)) &&
+        names.some((name) => sameName(move.from, name)) &&
+        names.some((name) => sameName(move.to, name)),
+    )
+    .map((move) => ({
+      move,
+      text: sameName(move.to, row.name)
+        ? `${exact(move.amount)} moved in from ${canonicalCategory(move.from, names)} for this ${all.period}.`
+        : `${exact(move.amount)} moved out to ${canonicalCategory(move.to, names)} for this ${all.period}.`,
+    }));
+}
+// What was spent from an envelope in its period, newest first.
+export function spentList(
+  entries: readonly LedgerEntry[],
+  all: CategoryBudgets,
+  row: CategoryBudget,
+  today: string,
+  limit = 6,
+) {
+  const from = row.behaviour === "reset" ? all.span.from : `${all.month}-01`;
+  const ids = new Set(row.categoryIds);
+  const mine = entries
+    .filter(
+      (entry) =>
+        entry.currency === "GBP" &&
+        entry.amount < 0 &&
+        entryRole(entry) === "spending" &&
+        !!entry.categoryId &&
+        ids.has(entry.categoryId) &&
+        entry.date >= from &&
+        entry.date <= today,
+    )
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return {
+    title:
+      row.behaviour === "reset" && all.period === "week"
+        ? "Spent this week"
+        : `Spent in ${monthName(all.month)}`,
+    items: mine.slice(0, limit).map((entry) => ({
+      key: entry.key,
+      when: dated(entry.date, { weekday: "short", day: "numeric" }),
+      what: entry.merchant || entry.description || "Payment",
+      amount: exact(entry.amount),
+    })),
+    more: Math.max(0, mine.length - limit),
+  };
+}
+// Whether each earlier week or month stayed inside its budget.
+export function historyView(all: CategoryBudgets, row: CategoryBudget) {
+  const week = all.period === "week";
+  const cells = row.history.map((past) => {
+    const kept = past.spent <= past.allowance;
+    const short = { day: "numeric", month: "short" } as const;
+    const when = !week
+      ? dated(past.from, { month: "long" })
+      : `${past.from.slice(0, 7) === past.to.slice(0, 7) ? dayNumber(past.from) : dated(past.from, short)}–${dated(past.to, short)}`;
+    return {
+      key: past.key,
+      kept,
+      label: `${when}: ${exact(past.spent)} of ${exact(past.allowance)}, ${
+        kept ? "kept" : `${exact(past.spent - past.allowance)} over`
+      }`,
+    };
+  });
+  return {
+    title: `Last ${plural(cells.length, all.period)}`,
+    kept: `Kept ${cells.filter((cell) => cell.kept).length} of ${cells.length}`,
+    cells,
+  };
+}

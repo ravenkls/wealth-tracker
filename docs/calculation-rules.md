@@ -119,10 +119,19 @@ The live budget is worked out per budget category, from the monthly expense line
 - **Rolls over**. The category is a pot. Its balance is what it carried in, plus this month's budget, less this month's spending. What it carried in is its opening amount plus, for every month from the month rollover started to last month, the budget less the spending. An overspend carries forward as well as an underspend. Past months use today's budget amount, because budget history is not kept; setting "carried in" restarts the pot from the current month with that amount.
 - **Fixed bill**. Shown as paid against its budget and left out of pacing and of money left to spend.
 
-Weeks are a way of looking at a month, not a separate budget. They run Monday to Sunday and are cut at the month's edges, so the first and last can be short. A week's share is the monthly budget times the week's days over the days in the month. This week's allowance is the budget accrued to the end of this week less what was spent before it, so an overspend in an earlier week comes off this week and an underspend is added. The monthly figure is always budget less spent.
+Everyday (resetting) budgets run by the week or by the month. The choice is saved on the budget as `liveBudgetPeriod` (month until it is changed), so it follows you across devices, and it is a mode rather than a view: each period is its own budget.
 
-A resetting category is over when spending exceeds the allowance for the period shown, and otherwise ahead of pace when spending exceeds the allowance times the share of that period elapsed, counting today as elapsed. "Left to spend" is the sum over resetting categories of allowance less spending, where an overspent category counts negative. Pots and fixed bills are outside it.
+- **By month.** The allowance is the monthly budget, and the period is the calendar month.
+- **By week.** Weeks are whole, Monday to Sunday, and are not cut at the month's edges. A week's allowance is the monthly budget times 12 over 52, rounded to the penny. Only spending dated inside the week counts against it. Nothing carries between weeks: an overspend is forgotten on Monday and unspent money is not added.
 
-"Now" on a phone accrues each resetting budget evenly across the month to the second: available is budget times the elapsed share of the month, less spending, floored at zero. When nothing is available it gives the time at which accrual catches up with spending, or says the category is over until next month.
+Pots and fixed bills are always monthly, whichever period is chosen.
 
-Spending in a category linked to no budget, and uncategorised spending, is listed but counts against nothing. Overview's "Left to spend" uses the resetting categories only.
+Money can be moved between two everyday budgets for the current period only ("cover it from another envelope"). A move takes an amount from one budget's allowance and adds it to another's, so the total left to spend is unchanged, and both go back to their normal share when the period ends. Moves are saved on the budget as `liveBudgetMoves`, keyed by the week's Monday or by the month. A move that names a budget which no longer resets is ignored, and moves from periods that started more than 200 days ago are dropped on the next save.
+
+An everyday budget is over when the period's spending exceeds its allowance, and otherwise ahead of pace when spending exceeds the allowance times the share of the period elapsed, counting today as elapsed. "Left to spend" is the sum over everyday budgets of allowance less spending, where an overspent budget counts negative. Pots and fixed bills are outside it.
+
+"Free to spend right now" accrues each everyday budget evenly across the current period to the second: available is the allowance times the elapsed share of the period, less the period's spending, floored at zero and rounded down to the penny. When nothing is available the budget gives the time at which accrual catches up with spending, or says it is over until it refills.
+
+Each everyday budget also shows up to six earlier periods as kept or over, stopping at the first transaction on record. Earlier periods use today's budget amount and include any moves made in them.
+
+Spending in a category linked to no budget, and uncategorised spending, is listed but counts against nothing. Overview's "Left to spend" uses the resetting categories only, for the saved period.

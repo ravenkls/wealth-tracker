@@ -51,16 +51,21 @@ export function useSpending(data: AppData, enabled: boolean) {
     if (!model || !plan || !links || !monthlyBudgets(plan).size) return null;
     const spend = model.analysis.current.categories;
     const tracking = trackBudget({ plan, links, month: month(window.month), today, spend });
-    // Only the budgets that reset each month are paced; pots and fixed bills are not.
-    const everyday = categoryBudgets({
+    // Only the budgets that reset are paced, over the week or month the live budget runs on;
+    // pots and fixed bills are not.
+    const live = categoryBudgets({
       plan,
       categories: links,
       spending: spendingOf(ledger.entries),
       today: window.asOf,
-    }).budgets.filter((row) => row.behaviour === "reset");
+      period: plan.liveBudgetPeriod ?? "month",
+    });
+    const everyday = live.budgets.filter((row) => row.behaviour === "reset");
     return {
       tracking: tracking.tracked ? tracking : null,
-      live: everyday.length ? everydayTotals(everyday) : null,
+      live: everyday.length
+        ? { totals: everydayTotals(everyday), period: live.period, span: live.span }
+        : null,
     };
   }, [model, plan, links, window.month, window.asOf, today, ledger.entries]);
   const error = ledger.query.error ?? categories.error;

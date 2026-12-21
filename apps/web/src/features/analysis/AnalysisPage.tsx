@@ -24,6 +24,7 @@ import { PageHeading } from "../../components/PageHeading";
 import { chartMoney } from "../../components/charts/ChartFrame";
 import { api, backgroundApi } from "../../lib/api";
 import { errorMessage, type AppData } from "../../lib/data";
+import { ForecastPanel } from "../budget/ForecastPanel";
 import { BudgetTracking } from "./BudgetTracking";
 import { CategoriesPanel, useCategories } from "./CategoriesPanel";
 import { CategoriesTab } from "./CategoriesTab";
@@ -52,6 +53,7 @@ import { RulesPanel } from "./rules";
 const tabs = [
   ["overview", "Overview"],
   ["trends", "Trends"],
+  ["forecast", "Forecast"],
   ["categories", "Categories"],
   ["merchants", "Merchants"],
   ["recurring", "Recurring"],
@@ -217,10 +219,19 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
           bgcolor: "background.paper",
         }}
       >
+        {/* The forecast looks ahead from today, so the month and history it would pick do not apply. */}
         <Stack
           direction="row"
           useFlexGap
-          sx={{ px: 1.5, pt: 1.5, pb: 1, gap: 1.5, flexWrap: "wrap", alignItems: "center" }}
+          sx={{
+            display: tab === "forecast" ? "none" : "flex",
+            px: 1.5,
+            pt: 1.5,
+            pb: 1,
+            gap: 1.5,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
         >
           <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>
             <IconButton
@@ -317,6 +328,8 @@ export function AnalysisPage({ data }: { readonly data: AppData }) {
 
       {tab === "transactions" ? (
         <TransactionsTab selectedMonth={selectedMonth} onMerchant={setMerchant} />
+      ) : tab === "forecast" ? (
+        <ForecastPanel data={data} />
       ) : !analysis ? (
         <Paper variant="outlined" sx={{ p: 3 }} aria-busy={loading}>
           <Typography component="output" sx={{ fontSize: 13, color: "text.secondary" }}>

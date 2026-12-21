@@ -1,7 +1,17 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, Box, Button, Paper, Skeleton, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  IconButton,
+  Paper,
+  Skeleton,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import {
   categoryBudgets,
   month,
@@ -92,34 +102,62 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const error = ledger.query.error ?? categories.error;
   return (
     <>
-      <PageHeading title="Live budget">
-        {budgeted && (
-          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px" }}>
-            {confirmed === period && (
-              <Typography
-                component="output"
+      <PageHeading title="Budget">
+        <Box
+          sx={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: "8px 14px",
+            ml: "auto",
+          }}
+        >
+          {budgeted && confirmed === period && (
+            <Typography
+              component="output"
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 0.75,
+                fontSize: 12.5,
+                color: "primary.main",
+              }}
+            >
+              <Icon name="check" size={14} width={2.2} />
+              Saved. Your budget opens by {period} from now on.
+            </Typography>
+          )}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {budgeted && (
+              <PeriodControl value={period} disabled={save.isPending} onChange={choose} />
+            )}
+            {/* The amounts behind every envelope are set in the plan, one step in from here. */}
+            <Tooltip title="Budget plan">
+              <IconButton
+                component={Link}
+                to="/budget/plan"
+                aria-label="Budget plan"
                 sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.75,
-                  fontSize: 12.5,
-                  color: "primary.main",
+                  width: 38,
+                  height: 38,
+                  border: 1,
+                  borderColor: "divider",
+                  borderRadius: "12px",
                 }}
               >
-                <Icon name="check" size={14} width={2.2} />
-                Saved. Live budget opens by {period} from now on.
-              </Typography>
-            )}
-            <PeriodControl value={period} disabled={save.isPending} onChange={choose} />
+                <Icon name="settings" size={19} />
+              </IconButton>
+            </Tooltip>
           </Box>
-        )}
+        </Box>
       </PageHeading>
       {!budgeted ? (
         <Alert
           severity="info"
           action={
-            <Button component={Link} to="/budget">
-              Open budget
+            <Button component={Link} to="/budget/plan">
+              Open budget plan
             </Button>
           }
         >
@@ -178,7 +216,7 @@ function Unbudgeted({ all }: { readonly all: CategoryBudgets }) {
         </Typography>
         <Typography
           component={Link}
-          to="/budget"
+          to="/budget/plan"
           sx={{ fontSize: 13, fontWeight: 600, color: "primary.main", textDecoration: "none" }}
         >
           Give these a budget

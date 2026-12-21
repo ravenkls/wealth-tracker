@@ -247,7 +247,7 @@ export function GoalsWidget({
         <Caption sx={{ mb: 2 }}>
           A budget gives you an emergency target and savings goals to track here.
         </Caption>
-        <Button component={Link} to="/budget" variant="outlined" sx={{ alignSelf: "start" }}>
+        <Button component={Link} to="/budget/plan" variant="outlined" sx={{ alignSelf: "start" }}>
           Set up your budget
         </Button>
       </Widget>
@@ -256,7 +256,7 @@ export function GoalsWidget({
   const months = coverage.current?.months ?? null;
   const share = (value: Pence, target: Pence) => (target > 0 ? value / target : 1);
   return (
-    <Widget title="Safety net & goals" to="/budget" action="Budget">
+    <Widget title="Safety net & goals" to="/budget/plan" action="Budget plan">
       <Box sx={{ ...stack(2), mt: 0.5 }}>
         <Goal
           label="Emergency fund"

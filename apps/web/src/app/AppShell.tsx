@@ -24,12 +24,11 @@ const navigation = [
   ["overview", "Overview"],
   ["accounts", "Accounts"],
   ["budget", "Budget"],
-  ["live", "Live budget"],
   ["history", "History"],
   ["analysis", "Analysis"],
 ] as const;
 type Destination = (typeof navigation)[number][0];
-const needsBankFeed = (icon: string) => icon === "analysis" || icon === "live";
+const needsBankFeed = (icon: string) => icon === "analysis";
 const path = (icon: Destination) => (icon === "overview" ? "/" : `/${icon}`);
 // The tab bar has room for three destinations; the rest sit behind "More".
 const tabs: readonly Destination[] = ["overview", "accounts", "budget"];
@@ -160,7 +159,9 @@ export function AppShell({ children, preview, onRecord, user, onLogout }: AppShe
   const [accessOpen, setAccessOpen] = useState(false);
   const disabled = (icon: Destination) =>
     (preview && icon !== "overview") || (needsBankFeed(icon) && !analysisEnabled);
-  const selected = (icon: Destination) => location.pathname === path(icon);
+  // The budget plan sits under Budget, so it keeps Budget lit.
+  const selected = (icon: Destination) =>
+    location.pathname === path(icon) || location.pathname.startsWith(`${path(icon)}/`);
   const nextMode = appearance.mode === "dark" ? "light" : "dark";
   const name = user?.name ?? (import.meta.env.DEV && preview ? "Jamie Davis" : "Not signed in");
   const initials = user

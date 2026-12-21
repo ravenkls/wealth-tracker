@@ -38,7 +38,7 @@ export function ReserveCoverage({
       {...(settingsLink
         ? {
             action: (
-              <Button component={Link} to="/budget" size="small">
+              <Button component={Link} to="/budget/plan" size="small">
                 Configure
               </Button>
             ),

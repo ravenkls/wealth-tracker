@@ -133,3 +133,13 @@ Live budget no longer shows one figure for the month. Every budget category is a
 Overview's "Left to spend" now paces the resetting categories only, so spending in a category with no budget, uncategorised spending, pots and fixed bills no longer count against it.
 
 Verified with `pnpm check` and browser screenshots against mocked API responses at desktop and phone widths in both themes, including changing a category to roll over and setting its carried-in amount. Not checked against a live account or DynamoDB. A pot whose rollover started more than 24 months ago is only totalled over the loaded range, and the page says so.
+
+## Budget opens on the live budget
+
+Budget and Live budget are one destination. Budget, in the sidebar and the phone tab bar, opens the live budget at `/budget`; the plan it is worked out from (income, expenses, planned savings, the cash and investment split, reserves and goals) is one step in at `/budget/plan`, reached from the cog in the page heading, with a way back beside its title. The old `/live` address goes to `/budget`. Links from Overview go to whichever of the two they are about.
+
+The balance forecast moved from the top of the plan to a Forecast tab on Analysis, beside Trends. It follows the saved plan, and its assumptions still save as they change. The month and history controls of Analysis are hidden on that tab, since the forecast always starts from the latest recorded balances. The plan links to it.
+
+Without a bank connection there is no spending to show, so Budget opens the plan directly and the forecast stays at the top of it, as before.
+
+Verified with `pnpm check` and by clicking through the app in a browser against mocked API responses at desktop and phone widths: Budget from the sidebar and the tab bar, the cog and the way back, the forecast tab and a saved change to its assumptions, the old `/live` address, an account with no bank connection and one with no budget.

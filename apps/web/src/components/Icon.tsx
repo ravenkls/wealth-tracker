@@ -4,7 +4,6 @@ const paths = {
   overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   accounts: "M3 7h18v13H3z M3 7l3-4h12l3 4 M15 12h6v4h-6z",
   budget: "M4 20V10 M10 20V4 M16 20v-8 M22 20H2",
-  live: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16 M12 9v4l2.5 2.5 M9 2h6",
   analysis: "M4 20V4 M4 20h17 M8 15l4-5 4 2 5-7",
   history: "M3 11a9 9 0 1 1 2 7 M3 4v7h7 M12 7v6l4 2",
   check: "m5 12 4 4L19 6",
@@ -27,6 +26,8 @@ const paths = {
   logout: "M14 4h5v16h-5 M10 8l-4 4 4 4 M6 12h9",
   edit: "M4 20h4L19 9l-4-4L4 16z",
   key: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M11 13l9-9 M16 8l3 3",
+  settings:
+    "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10.4 2.5h3.2l.5 2.7 1.7.7 2.3-1.6 2.3 2.3-1.6 2.3.7 1.7 2.7.5v3.2l-2.7.5-.7 1.7 1.6 2.3-2.3 2.3-2.3-1.6-1.7.7-.5 2.7h-3.2l-.5-2.7-1.7-.7-2.3 1.6-2.3-2.3 1.6-2.3-.7-1.7-2.7-.5v-3.2l2.7-.5.7-1.7-1.6-2.3 2.3-2.3 2.3 1.6 1.7-.7z",
   hourglass: "M6 3h12 M6 21h12 M7 3v3l5 6 5-6V3 M7 21v-3l5-6 5 6v3",
 };
 export type IconName = keyof typeof paths;

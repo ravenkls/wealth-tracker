@@ -117,7 +117,7 @@ export function wealthInsights(input: {
       tone: gap > 0 ? "good" : "bad",
       title: `Saving ${points(gap)} ${gap > 0 ? "above" : "below"} plan`,
       detail: `${rate(projections.yearRate)} of income saved in ${latest.month.slice(0, 4)} against a planned ${rate(input.plannedSavingsRate)}.`,
-      to: "/budget",
+      to: "/budget/plan",
       weight: gap > 0 ? 54 : 72,
     });
   }
@@ -135,7 +135,7 @@ export function wealthInsights(input: {
         detail: met
           ? `Your ${coverage.targetMonths}-month target is met.`
           : `${formatPounds(coverage.shortfall ?? 0)} short of your target at ${formatPounds(coverage.monthlyEssentials)} of essentials a month.`,
-        to: "/budget",
+        to: "/budget/plan",
         weight: met ? 30 : 68,
       });
     }
@@ -152,7 +152,7 @@ export function wealthInsights(input: {
         tone: "good",
         title: `${goal.label} reached`,
         detail: "Set a new target in your budget to keep a goal in view.",
-        to: "/budget",
+        to: "/budget/plan",
         weight: 64,
       });
     else if (goal.arrival.month)
@@ -161,7 +161,7 @@ export function wealthInsights(input: {
         tone: "neutral",
         title: `${goal.label} on course for ${formatMonth(goal.arrival.month)}`,
         detail: `${goal.arrival.months} ${goal.arrival.months === 1 ? "month" : "months"} away at your recent saving rate.`,
-        to: "/budget",
+        to: "/budget/plan",
         weight: 34,
       });
   }

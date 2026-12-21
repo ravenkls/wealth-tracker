@@ -182,12 +182,17 @@ function LivePages({
       <Routes>
         <Route path="/" element={<LiveOverview data={data} onRecord={onRecord} />} />
         <Route path="/accounts" element={<AccountsPage data={data} />} />
-        <Route path="/budget" element={<BudgetPage data={data} />} />
-        <Route path="/history" element={<HistoryPage data={data} />} />
+        {/* Budget opens on what is left to spend; the plan behind it is one step in. Without a
+            bank feed there is no spending to show, so the plan is the budget. */}
         <Route
-          path="/live"
-          element={bankFeed ? <LiveBudgetPage data={data} /> : <Navigate to="/accounts" replace />}
+          path="/budget"
+          element={
+            bankFeed ? <LiveBudgetPage data={data} /> : <Navigate to="/budget/plan" replace />
+          }
         />
+        <Route path="/budget/plan" element={<BudgetPage data={data} live={bankFeed} />} />
+        <Route path="/live" element={<Navigate to="/budget" replace />} />
+        <Route path="/history" element={<HistoryPage data={data} />} />
         <Route
           path="/analysis"
           element={bankFeed ? <AnalysisPage data={data} /> : <Navigate to="/accounts" replace />}

@@ -166,7 +166,7 @@ export function LeftToSpendWidget({
   const daysLeft = Math.max(1, Math.ceil((end - at) / DAY));
   const over = available < 0;
   return (
-    <Widget title="Left to spend" to="/live" action="Live budget">
+    <Widget title="Left to spend" to="/budget" action="Budget">
       <Figure
         value={formatPounds(Math.abs(available))}
         unit={over ? "over pace" : "free to spend now"}

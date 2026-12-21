@@ -5,11 +5,13 @@ import {
   ForecastAssumptionsEditor,
 } from "./ForecastAssumptionsEditor";
 import { BudgetForecastChart } from "./BudgetForecastChart";
+import { forecastTargets } from "./ForecastPanel";
 import { ReserveCoverage } from "../reserves/ReserveCoverage";
 import { CategoryCell } from "../../components/table/CategoryCell";
 import { canonicalCategory, normalizeBudgetCategories, isCashAccount } from "@wealth/domain";
 import { budgetGroupTotal } from "../../components/table/groupTotals";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import type { ReactNode } from "react";
 import { DataTable } from "../../components/table/DataTable";
 import { EditableCell } from "../../components/table/EditableCell";
@@ -29,6 +31,7 @@ import {
 import { calculateBudget, formatGbp, month, payFrequencies } from "@wealth/domain";
 import type { BudgetLine, BudgetPlan, PayFrequency } from "@wealth/domain";
 import { MoneyField, moneyInput, readMoney } from "../../components/Fields";
+import { Icon } from "../../components/Icon";
 import { PageHeading } from "../../components/PageHeading";
 import { api } from "../../lib/api";
 import { errorMessage, useRefresh } from "../../lib/data";
@@ -53,7 +56,14 @@ function Section({ title, children }: { readonly title: string; readonly childre
     </Box>
   );
 }
-export function BudgetPage({ data }: { readonly data: AppData }) {
+export function BudgetPage({
+  data,
+  live,
+}: {
+  readonly data: AppData;
+  /** Spending is tracked against this plan on the Budget page, and its forecast is on Analysis. */
+  readonly live: boolean;
+}) {
   const plan = data.budget?.plan;
   const [forecastSettings, setForecastSettings] = useState(() =>
     forecastDraft(plan?.forecastAssumptions),
@@ -104,10 +114,7 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
     ...data.accounts.filter((account) => !account.archived),
     ...data.connections.map((connection) => ({ ...connection, kind: "investment" as const })),
   ];
-  const budgetTargets = data.budgetTargets ?? [
-    ...data.accounts,
-    ...data.connections.map((connection) => ({ id: connection.id, kind: "investment" as const })),
-  ];
+  const budgetTargets = forecastTargets(data);
   const hasUnavailableDestinations =
     expenses.some(
       (line) =>
@@ -151,7 +158,12 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
   }
   function readPlan(): BudgetPlan {
     return {
-      forecastAssumptions: readForecastDraft(forecastSettings),
+      // With the forecast on Analysis, its assumptions are edited there and pass through here.
+      ...(!live
+        ? { forecastAssumptions: readForecastDraft(forecastSettings) }
+        : plan?.forecastAssumptions
+          ? { forecastAssumptions: plan.forecastAssumptions }
+          : {}),
       emergencyAccountIds,
       liveBudgetExclusions: plan?.liveBudgetExclusions ?? [],
       liveBudgetRollovers: plan?.liveBudgetRollovers ?? [],
@@ -308,12 +320,27 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
   );
   return (
     <Box>
-      <PageHeading title="Budget">
-        {status === "saving" && (
-          <Typography component="output" color="text.secondary" sx={{ fontSize: 12 }}>
-            Saving…
-          </Typography>
-        )}
+      <PageHeading
+        title="Budget plan"
+        back={live ? { to: "/budget", label: "Back to budget" } : undefined}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 2, ml: "auto" }}>
+          {status === "saving" && (
+            <Typography component="output" color="text.secondary" sx={{ fontSize: 12 }}>
+              Saving…
+            </Typography>
+          )}
+          {live && (
+            <Button
+              component={Link}
+              to="/analysis?tab=forecast"
+              size="small"
+              endIcon={<Icon name="chevron" size={14} width={2} />}
+            >
+              Forecast
+            </Button>
+          )}
+        </Box>
       </PageHeading>
       {saveError && (
         <Alert
@@ -338,20 +365,22 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
           Some destinations are archived or disconnected. You can replace them one at a time.
         </Alert>
       )}
-      <Box sx={{ mb: 4 }}>
-        <BudgetForecastChart
-          plan={chartPlan}
-          latest={data.snapshots.at(-1) ?? null}
-          destinations={budgetTargets}
-          assumptions={
-            <ForecastAssumptionsEditor
-              draft={forecastSettings}
-              onChange={setForecastSettings}
-              disabled={status === "error"}
-            />
-          }
-        />
-      </Box>
+      {!live && (
+        <Box sx={{ mb: 4 }}>
+          <BudgetForecastChart
+            plan={chartPlan}
+            latest={data.snapshots.at(-1) ?? null}
+            destinations={budgetTargets}
+            assumptions={
+              <ForecastAssumptionsEditor
+                draft={forecastSettings}
+                onChange={setForecastSettings}
+                disabled={status === "error"}
+              />
+            }
+          />
+        </Box>
+      )}
       <Box
         component="fieldset"
         disabled={status === "error"}

@@ -2,7 +2,7 @@ import { canonicalCategory, categoryRole, type CategoryRole } from "./categories
 import { monthlyBudgets, type LiveBudgetTotals, type TrackingStatus } from "./budget-tracking";
 import { pence, type Pence } from "./money";
 import { month as toMonth, type Month } from "./month";
-import type { BudgetMove, BudgetPlan } from "./models";
+import type { BudgetHold, BudgetMove, BudgetPlan } from "./models";
 
 // What happens to a budget category when the month ends. A fixed bill is checked off rather
 // than paced, and stays out of what is left to spend.
@@ -34,12 +34,29 @@ export interface CategoryBudget {
   categoryIds: string[];
   // Spent this month, whatever the period.
   spent: Pence;
-  // The period's budget before any money moved, what moved in (or out, negative) and the two
-  // together. A pot or a fixed bill always has the month's figures here.
+  // The period's budget before anything changed it, and what is there to spend after it did:
+  // the share, plus what moved in less what moved out (`moved`), less what is held back. A pot
+  // or a fixed bill always has the month's figures here.
   share: Pence;
   moved: Pence;
+  // What this budget gave other budgets this period, and what it held back for its month.
+  given: Pence;
+  held: Pence;
+  // What other budgets put towards this one this period, whether or not it can be spent.
+  taken: Pence;
   allowance: Pence;
   periodSpent: Pence;
+  // Where an everyday budget stands against the calendar month, whatever the period: how far
+  // spending is ahead of the month's pace after what other budgets covered (`covered`) and what
+  // it gave away (`lent`), and how far over the month's budget. Zero for a pot or a bill.
+  monthly: {
+    pace: Pence;
+    covered: Pence;
+    lent: Pence;
+    ahead: number;
+    over: number;
+    offPace: boolean;
+  };
   // Earlier periods, oldest first, back to the first transaction.
   history: (BudgetSpan & { allowance: Pence; spent: Pence })[];
   // Carried into this month; zero unless the category rolls over.
@@ -55,6 +72,8 @@ export interface CategoryBudgets {
   period: BudgetPeriod;
   // The period today falls in, and how many of its days have started.
   span: BudgetSpan & { day: number };
+  // Weeks that start before the month ends, counting the one today is in.
+  weeksLeft: number;
   budgets: CategoryBudget[];
   // Spending this month in categories no monthly budget line covers.
   unbudgeted: { id: string; name: string; spent: Pence }[];
@@ -63,6 +82,9 @@ export interface CategoryBudgets {
 
 const DAY = 86400000;
 const HISTORY = 6;
+// A budget is off its month's pace once it is this share of the monthly amount ahead, so a
+// small wobble is not a warning.
+const OFF_PACE = 0.05;
 const time = (date: string) => Date.parse(`${date}T00:00:00Z`);
 const addDays = (date: string, days: number) =>
   new Date(time(date) + days * DAY).toISOString().slice(0, 10);
@@ -180,12 +202,33 @@ export function categoryBudgets(input: {
       ? [{ ...move, from, to }]
       : [];
   });
-  const movedIn = (name: string, key: string) =>
-    moves.reduce(
-      (sum, move) =>
-        move.period !== key
-          ? sum
-          : sum + (move.to === name ? move.amount : 0) - (move.from === name ? move.amount : 0),
+  const monthOf = (move: BudgetMove) => move.month ?? move.period.slice(0, 7);
+  // What moved into and out of a budget in one week, or counted towards one month. In a month
+  // every move of that month counts in full, the ones made week by week included.
+  const flows = (name: string, key: string) => {
+    let taken = 0;
+    let received = 0;
+    let given = 0;
+    for (const move of moves) {
+      if ((key.length === 7 ? monthOf(move) : move.period) !== key) continue;
+      if (move.to === name) {
+        taken += move.amount;
+        received +=
+          key.length === 7 ? move.amount : Math.min(move.received ?? move.amount, move.amount);
+      }
+      if (move.from === name) given += move.amount;
+    }
+    return { taken, received, given };
+  };
+  const holds = (input.plan.liveBudgetHolds ?? []).flatMap((hold) => {
+    const category = canonicalCategory(hold.category, names);
+    return category && amounts.has(category) && behaviourOf(category) === "reset"
+      ? [{ ...hold, category }]
+      : [];
+  });
+  const heldIn = (name: string, key: string) =>
+    holds.reduce(
+      (sum, hold) => (hold.period === key && hold.category === name ? sum + hold.amount : sum),
       0,
     );
   const past: BudgetSpan[] = [];
@@ -202,7 +245,12 @@ export function categoryBudgets(input: {
     const spent = between(name, monthSpan.from, input.today);
     const everyday = behaviour === "reset";
     const share = periodShare(budget, everyday ? period : "month");
-    const moved = everyday ? movedIn(name, span.key) : 0;
+    const flow = everyday ? flows(name, span.key) : { taken: 0, received: 0, given: 0 };
+    const moved = flow.received - flow.given;
+    const held = everyday ? heldIn(name, span.key) : 0;
+    const month = everyday ? flows(name, current) : { taken: 0, received: 0, given: 0 };
+    const pace = everyday ? Math.round((budget * day) / days) : 0;
+    const ahead = everyday ? spent - month.taken + month.given - pace : 0;
     let carried = 0;
     if (behaviour === "roll") {
       carried = rollover!.opening;
@@ -219,14 +267,28 @@ export function categoryBudgets(input: {
       spent,
       share,
       moved: pence(moved),
-      allowance: pence(share + moved),
+      given: pence(flow.given),
+      held: pence(held),
+      taken: pence(flow.taken),
+      allowance: pence(share + moved - held),
       periodSpent: everyday ? between(name, span.from, input.today) : spent,
+      monthly: {
+        pace: pence(pace),
+        covered: pence(month.taken),
+        lent: pence(month.given),
+        ahead,
+        over: everyday ? spent - month.taken + month.given - budget : 0,
+        offPace: everyday && ahead > budget * OFF_PACE,
+      },
       history: everyday
-        ? past.map((earlier) => ({
-            ...earlier,
-            allowance: pence(share + movedIn(name, earlier.key)),
-            spent: between(name, earlier.from, earlier.to),
-          }))
+        ? past.map((earlier) => {
+            const before = flows(name, earlier.key);
+            return {
+              ...earlier,
+              allowance: pence(share + before.received - before.given - heldIn(name, earlier.key)),
+              spent: between(name, earlier.from, earlier.to),
+            };
+          })
         : [],
       carried: pence(Math.round(carried)),
       since: behaviour === "roll" ? rollover!.since : null,
@@ -240,6 +302,8 @@ export function categoryBudgets(input: {
     week,
     period,
     span: { ...span, day: Math.round((time(input.today) - time(span.from)) / DAY) + 1 },
+    weeksLeft:
+      Math.floor((time(monthSpan.to) - time(budgetSpan("week", input.today).from)) / (7 * DAY)) + 1,
     budgets,
     unbudgeted: input.categories
       .filter((category) => loose.has(category.id))
@@ -301,6 +365,34 @@ export function withoutBudgetMove(
       other.amount === move.amount,
   );
   return { liveBudgetMoves: moves.filter((_, position) => position !== index) };
+}
+// Holds money back from an everyday budget for one week, and forgets holds from weeks too old
+// to show.
+export function withBudgetHold(
+  plan: Pick<BudgetPlan, "liveBudgetHolds">,
+  hold: BudgetHold,
+  today: string,
+): Required<Pick<BudgetPlan, "liveBudgetHolds">> {
+  const oldest = addDays(today, -200);
+  return {
+    liveBudgetHolds: [
+      ...(plan.liveBudgetHolds ?? []).filter((earlier) => earlier.period >= oldest),
+      ...(hold.amount > 0 ? [hold] : []),
+    ],
+  };
+}
+export function withoutBudgetHold(
+  plan: Pick<BudgetPlan, "liveBudgetHolds">,
+  hold: BudgetHold,
+): Required<Pick<BudgetPlan, "liveBudgetHolds">> {
+  const holds = plan.liveBudgetHolds ?? [];
+  const index = holds.findLastIndex(
+    (other) =>
+      other.period === hold.period &&
+      other.category === hold.category &&
+      other.amount === hold.amount,
+  );
+  return { liveBudgetHolds: holds.filter((_, position) => position !== index) };
 }
 type BehaviourSettings = Required<Pick<BudgetPlan, "liveBudgetExclusions" | "liveBudgetRollovers">>;
 // A category that starts rolling over begins this month with nothing carried in; one that

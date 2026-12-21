@@ -7,6 +7,7 @@ import { screenReaderOnly } from "../overview/widgets/Widget";
 import {
   countdown,
   freeNow,
+  monthNote,
   periodSteps,
   periodWords,
   summary,
@@ -113,6 +114,7 @@ export function Summary({ all }: { readonly all: CategoryBudgets }) {
   const total = summary(all);
   const words = periodWords(all);
   const until = countdown(all, useNow(60000));
+  const month = monthNote(all);
   return (
     <Paper
       variant="outlined"
@@ -149,6 +151,33 @@ export function Summary({ all }: { readonly all: CategoryBudgets }) {
           </Typography>
         </Box>
         {total.count > 0 && <FreeNow all={all} />}
+        {month && (
+          <Typography
+            sx={{
+              mt: 0.5,
+              display: "flex",
+              alignItems: "baseline",
+              gap: 1,
+              fontSize: 12.5,
+              textWrap: "pretty",
+              color: toneColour[month.tone],
+            }}
+          >
+            <Box
+              component="span"
+              aria-hidden
+              sx={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                flexShrink: 0,
+                bgcolor: "currentColor",
+                transform: "translateY(-1px)",
+              }}
+            />
+            {month.text}
+          </Typography>
+        )}
       </Box>
       <Box aria-hidden sx={{ flex: "1 1 260px", minWidth: 0, display: "flex", gap: 0.75 }}>
         {periodSteps(all).map((step) => (
@@ -202,10 +231,14 @@ export function Summary({ all }: { readonly all: CategoryBudgets }) {
   );
 }
 
+// The hatching that marks money set aside: held back, or lent to another envelope.
+export const asideHatch =
+  "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 7px)";
 // The well under a tile: money drains out of it as it is spent, and the dashed line is where
-// the level should be by tonight.
+// the level should be by tonight. Money set aside is a hatched band off the top.
 function Well({ view, colour }: { readonly view: EnvelopeView; readonly colour: string }) {
   const level = view.level > 0 ? Math.max(6, Math.round(view.level * WELL)) : 0;
+  const band = view.band > 0 ? Math.max(7, Math.round(view.band * WELL)) : 0;
   return (
     <Box
       aria-hidden
@@ -237,6 +270,19 @@ function Well({ view, colour }: { readonly view: EnvelopeView; readonly colour: 
             opacity: 0.85,
             backgroundImage:
               "repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 8px)",
+          }}
+        />
+      )}
+      {band > 0 && (
+        <Box
+          sx={{
+            position: "absolute",
+            inset: "0 0 auto 0",
+            height: band,
+            color: "text.secondary",
+            opacity: 0.6,
+            backgroundImage: asideHatch,
+            borderBottom: "1px solid",
           }}
         />
       )}
@@ -342,6 +388,14 @@ export function EnvelopeTile({
           </Box>
           <Box component="span">{view.detail}</Box>
         </Box>
+        {view.month && (
+          <Typography
+            noWrap
+            sx={{ mt: 0.4, fontSize: 12, fontWeight: 500, color: toneColour[view.month.tone] }}
+          >
+            {view.month.text}
+          </Typography>
+        )}
       </Box>
       <Well view={view} colour={envelopeColour(row)} />
       <Box component="span" sx={screenReaderOnly}>

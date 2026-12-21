@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 import type {
   BudgetBehaviour,
+  BudgetHold,
   BudgetMove,
   BudgetPlan,
   CategoryBudget,
@@ -25,15 +26,18 @@ import { useNow } from "../../lib/useNow";
 import type { LedgerEntry } from "../analysis/ledgerModel";
 import {
   behaviourLabels,
+  catchUp,
   donors,
   envelopeView,
   historyView,
+  holdsFor,
   monthName,
+  monthView,
   movesFor,
   nowView,
   spentList,
 } from "./liveBudgetModel";
-import { Dot } from "./parts";
+import { Dot, toneColour } from "./parts";
 
 export interface DetailActions {
   readonly saving: boolean;
@@ -43,6 +47,8 @@ export interface DetailActions {
   readonly onCarriedIn: (row: CategoryBudget, value: Pence) => void;
   readonly onMove: (move: BudgetMove) => void;
   readonly onUndoMove: (move: BudgetMove) => void;
+  readonly onHold: (hold: BudgetHold) => void;
+  readonly onUndoHold: (hold: BudgetHold) => void;
 }
 
 function CarriedInField({
@@ -97,6 +103,74 @@ function CarriedInField({
 
 const heading = { fontSize: 12.5, color: "text.secondary" } as const;
 const line = { borderTop: 1, borderColor: "divider" } as const;
+const card = {
+  p: 1.75,
+  display: "grid",
+  gap: 1.25,
+  borderRadius: "14px",
+  border: 1,
+  borderColor: "divider",
+  bgcolor: "var(--app-inset)",
+} as const;
+const choice = {
+  minHeight: 52,
+  px: 1.5,
+  py: 0.9,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 1.5,
+  textAlign: "left",
+  borderRadius: "12px",
+  border: 1,
+  borderColor: "var(--app-line-strong)",
+  bgcolor: "background.paper",
+  "&:hover": { borderColor: "primary.main" },
+  "&.Mui-disabled": { opacity: 0.5 },
+} as const;
+
+// Something done to this envelope for the period, with the way to take it back.
+function Undoable({
+  text,
+  quiet,
+  disabled,
+  onUndo,
+}: {
+  readonly text: string;
+  readonly quiet?: boolean;
+  readonly disabled: boolean;
+  readonly onUndo: () => void;
+}) {
+  return (
+    <Box
+      sx={{
+        px: 1.5,
+        py: 1.1,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 1.5,
+        borderRadius: "12px",
+        border: 1,
+        borderColor: quiet
+          ? "var(--app-line-strong)"
+          : "color-mix(in srgb, var(--app-accent) 30%, transparent)",
+        bgcolor: quiet ? "var(--app-inset)" : "var(--app-accent-soft)",
+      }}
+    >
+      <Typography sx={{ fontSize: 12.5, textWrap: "pretty" }}>{text}</Typography>
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={disabled}
+        onClick={onUndo}
+        sx={{ flexShrink: 0 }}
+      >
+        Undo
+      </Button>
+    </Box>
+  );
+}
 
 // One envelope up close: what came out of it, how to cover an overspend, how earlier weeks
 // went, and how it behaves when the period ends.
@@ -110,7 +184,7 @@ export function BudgetDetail({
 }: {
   readonly all: CategoryBudgets;
   readonly row: CategoryBudget;
-  readonly plan: Pick<BudgetPlan, "liveBudgetMoves">;
+  readonly plan: Pick<BudgetPlan, "liveBudgetMoves" | "liveBudgetHolds">;
   readonly entries: readonly LedgerEntry[];
   readonly today: string;
   readonly actions: DetailActions;
@@ -118,7 +192,12 @@ export function BudgetDetail({
   const now = useNow(60000);
   const view = envelopeView(all, row);
   const everyday = row.behaviour === "reset";
-  const cover = donors(all, row);
+  const month = monthView(all, row);
+  const fix = catchUp(all, row);
+  // Catching the month up from another envelope also clears this week's overspend, so the
+  // plain cover is only offered when there is nothing to catch up.
+  const cover = fix ? [] : donors(all, row);
+  const held = holdsFor(plan, all, row);
   const moved = movesFor(plan, all, row);
   const spent = spentList(entries, all, row, today);
   const history = historyView(all, row);
@@ -159,18 +238,139 @@ export function BudgetDetail({
         </Typography>
       </Box>
 
+      {month && (
+        <Box sx={{ display: "grid", gap: 1.1 }}>
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: "2px 12px",
+            }}
+          >
+            <Typography sx={heading}>{month.title}</Typography>
+            <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: toneColour[month.tone] }}>
+              {month.status}
+            </Typography>
+          </Box>
+          <Box
+            aria-hidden
+            sx={{
+              position: "relative",
+              height: 8,
+              borderRadius: "4px",
+              bgcolor: "action.selected",
+              color: toneColour[month.tone],
+            }}
+          >
+            <Box
+              sx={{
+                position: "absolute",
+                inset: "0 auto 0 0",
+                width: `${month.spent * 100}%`,
+                borderRadius: "4px",
+                bgcolor: "currentColor",
+              }}
+            />
+            <Box
+              sx={{
+                position: "absolute",
+                top: -4,
+                bottom: -4,
+                left: `${month.pace * 100}%`,
+                width: 2,
+                borderRadius: "1px",
+                bgcolor: "text.primary",
+              }}
+            />
+          </Box>
+          <Box
+            sx={{
+              ...heading,
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: "2px 12px",
+            }}
+          >
+            <span>{month.spentText}</span>
+            <span>{month.paceText}</span>
+          </Box>
+        </Box>
+      )}
+
+      {fix && (
+        <Box sx={card}>
+          <Box>
+            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{fix.title}</Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 12.5, textWrap: "pretty" }}>
+              {fix.intro}
+            </Typography>
+          </Box>
+          <Typography sx={{ fontSize: 12.5, pt: 0.25 }}>{fix.holdTitle}</Typography>
+          {fix.holds.map((option) => (
+            <ButtonBase
+              key={option.label}
+              disabled={actions.saving}
+              onClick={() => actions.onHold(option.hold)}
+              sx={{ ...choice, flexDirection: "column", alignItems: "flex-start", gap: 0.1 }}
+            >
+              <Typography sx={{ fontWeight: 600 }}>{option.label}</Typography>
+              <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+                {option.note}
+              </Typography>
+            </ButtonBase>
+          ))}
+          {!fix.holds.length && (
+            <Typography color="text.secondary" sx={{ fontSize: 12.5, textWrap: "pretty" }}>
+              Nothing left in this week’s envelope to hold back.
+            </Typography>
+          )}
+          {fix.lenders.length > 0 && (
+            <Typography sx={{ fontSize: 12.5, pt: 0.25 }}>
+              Or cover it from another envelope
+            </Typography>
+          )}
+          {fix.lenders.map((lender) => (
+            <ButtonBase
+              key={lender.name}
+              disabled={actions.saving}
+              aria-label={lender.label}
+              onClick={() => actions.onMove(lender.move)}
+              sx={choice}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.1, minWidth: 0 }}>
+                <Dot row={lender} size={9} />
+                <Typography noWrap sx={{ fontWeight: 550 }}>
+                  {lender.name}
+                </Typography>
+              </Box>
+              <Box sx={{ flexShrink: 0, textAlign: "right" }}>
+                <Typography sx={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                  {lender.take}
+                </Typography>
+                <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
+                  {lender.note}
+                </Typography>
+              </Box>
+            </ButtonBase>
+          ))}
+        </Box>
+      )}
+
+      {held.map(({ hold, text }, index) => (
+        <Undoable
+          key={index}
+          quiet
+          text={text}
+          disabled={actions.saving}
+          onUndo={() => actions.onUndoHold(hold)}
+        />
+      ))}
+
       {cover.length > 0 && (
-        <Box
-          sx={{
-            p: 1.75,
-            display: "grid",
-            gap: 1.25,
-            borderRadius: "14px",
-            border: 1,
-            borderColor: "divider",
-            bgcolor: "var(--app-inset)",
-          }}
-        >
+        <Box sx={card}>
           <Box>
             <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
               Cover it from another envelope
@@ -185,20 +385,7 @@ export function BudgetDetail({
               disabled={actions.saving}
               aria-label={donor.label}
               onClick={() => actions.onMove(donor.move)}
-              sx={{
-                minHeight: 44,
-                px: 1.5,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 1.5,
-                borderRadius: "12px",
-                border: 1,
-                borderColor: "var(--app-line-strong)",
-                bgcolor: "background.paper",
-                "&:hover": { borderColor: "primary.main" },
-                "&.Mui-disabled": { opacity: 0.5 },
-              }}
+              sx={{ ...choice, minHeight: 44 }}
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: 1.1, minWidth: 0 }}>
                 <Dot row={donor} size={9} />
@@ -215,32 +402,12 @@ export function BudgetDetail({
       )}
 
       {moved.map(({ move, text }, index) => (
-        <Box
+        <Undoable
           key={index}
-          sx={{
-            px: 1.5,
-            py: 1.1,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 1.5,
-            borderRadius: "12px",
-            border: 1,
-            borderColor: "color-mix(in srgb, var(--app-accent) 30%, transparent)",
-            bgcolor: "var(--app-accent-soft)",
-          }}
-        >
-          <Typography sx={{ fontSize: 12.5, textWrap: "pretty" }}>{text}</Typography>
-          <Button
-            size="small"
-            variant="outlined"
-            disabled={actions.saving}
-            onClick={() => actions.onUndoMove(move)}
-            sx={{ flexShrink: 0 }}
-          >
-            Undo
-          </Button>
-        </Box>
+          text={text}
+          disabled={actions.saving}
+          onUndo={() => actions.onUndoMove(move)}
+        />
       ))}
 
       {!view.linked ? (
@@ -312,7 +479,7 @@ export function BudgetDetail({
         </Box>
       )}
 
-      {(row.behaviour === "roll" || row.moved !== 0) && (
+      {(row.behaviour === "roll" || row.moved !== 0 || row.given + row.held > 0) && (
         <Box>
           <Typography sx={{ ...heading, pb: 0.75 }}>How this adds up</Typography>
           <Box component="dl" sx={{ m: 0 }}>

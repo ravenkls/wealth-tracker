@@ -36,6 +36,7 @@ export type {
   TablePreferences,
   BudgetLine,
   BudgetPlan,
+  BudgetHold,
   BudgetMove,
   BudgetRollover,
   ForecastAssumptions,
@@ -64,8 +65,10 @@ export {
   monthWeeks,
   periodShare,
   withBudgetBehaviour,
+  withBudgetHold,
   withBudgetMove,
   withCarriedIn,
+  withoutBudgetHold,
   withoutBudgetMove,
 } from "./category-budgets";
 export type {

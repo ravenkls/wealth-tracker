@@ -157,6 +157,7 @@ export function BudgetPage({ data }: { readonly data: AppData }) {
       liveBudgetRollovers: plan?.liveBudgetRollovers ?? [],
       liveBudgetPeriod: plan?.liveBudgetPeriod ?? "month",
       liveBudgetMoves: plan?.liveBudgetMoves ?? [],
+      liveBudgetHolds: plan?.liveBudgetHolds ?? [],
       salary: positiveMoney(salary, "Take-home pay"),
       payFrequency: frequency,
       sideIncome: positiveMoney(sideIncome, "Side income"),

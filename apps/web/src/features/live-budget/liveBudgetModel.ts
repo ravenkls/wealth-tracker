@@ -5,6 +5,7 @@ import {
   liveBudgetAt,
   pence,
   type BudgetBehaviour,
+  type BudgetHold,
   type BudgetMove,
   type BudgetPlan,
   type BudgetSpan,
@@ -38,9 +39,13 @@ export interface EnvelopeView {
   detail: string;
   tone: Tone;
   over: boolean;
-  // How full the envelope is, and where the level should be by tonight for one that is paced.
+  // How full the envelope is, and where the level should be by tonight for one that is paced,
+  // both as shares of the envelope at full size. `band` is the share set aside off the top.
   level: number;
   pace: number | null;
+  band: number;
+  // A line about the calendar month, for a weekly envelope that is off its pace or was changed.
+  month: { text: string; tone: Tone } | null;
   caption: string;
   terms: Term[];
   explain: string;
@@ -104,6 +109,8 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
     behaviour: row.behaviour,
     linked: row.categoryIds.length > 0,
     pace: null,
+    band: 0,
+    month: null,
   };
   if (row.behaviour === "roll") {
     const total = row.budget + row.carried;
@@ -162,6 +169,14 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
   const words = periodWords(all);
   const week = all.period === "week";
   const covered = left === 0 && row.moved > 0;
+  // The envelope before anything was given away or held back; what is left sits at the bottom.
+  const full = allowance + row.given + row.held;
+  const received = row.moved + row.given;
+  const changed = [
+    row.held > 0 ? `${exact(row.held)} held back` : "",
+    row.taken > 0 ? `${exact(row.taken)} covered` : "",
+    row.given > 0 ? `${exact(row.given)} lent out` : "",
+  ].filter(Boolean);
   return {
     ...base,
     amount: exact(left),
@@ -179,21 +194,32 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
     detail: `of ${exact(allowance)}`,
     tone: left < 0 ? "over" : covered ? "neutral" : status === "ahead" ? "ahead" : "ok",
     over: left < 0,
-    level: share(left, allowance),
-    pace: 1 - elapsed,
+    level: share(left, full),
+    pace: (1 - elapsed) * share(allowance, full),
+    band: share(row.given + row.held, full),
+    month: !week
+      ? null
+      : changed.length
+        ? { text: `${thisMonth}: ${changed.join(", ")}`, tone: "neutral" }
+        : !row.monthly.offPace
+          ? null
+          : row.monthly.over > 0
+            ? { text: `${thisMonth}: ${exact(row.monthly.over)} over`, tone: "over" }
+            : { text: `${thisMonth}: ${exact(row.monthly.ahead)} ahead`, tone: "ahead" },
     caption: `${exact(spent)} spent of ${exact(allowance)} this ${words.unit}.`,
     terms: [
       week
         ? { label: `A week of ${exact(row.budget)} a month`, value: exact(row.share) }
         : { label: `${thisMonth}’s budget`, value: exact(row.share) },
-      ...(row.moved === 0
-        ? []
-        : [
-            {
-              label: row.moved > 0 ? "Moved in from other envelopes" : "Moved out to cover others",
-              value: `${row.moved > 0 ? "+" : "−"} ${exact(row.moved)}`,
-            },
-          ]),
+      ...(received > 0
+        ? [{ label: "Moved in from other envelopes", value: `+ ${exact(received)}` }]
+        : []),
+      ...(row.given > 0
+        ? [{ label: "Set aside to cover others", value: `− ${exact(row.given)}` }]
+        : []),
+      ...(row.held > 0
+        ? [{ label: `Held back for ${thisMonth}`, value: `− ${exact(row.held)}` }]
+        : []),
       { label: `Spent this ${words.unit}`, value: `− ${exact(spent)}` },
       {
         label: left < 0 ? `Over this ${words.unit}` : `Left this ${words.unit}`,
@@ -220,6 +246,24 @@ export function summary(all: CategoryBudgets) {
     over: left < 0,
     of: `of ${exact(total)}`,
   };
+}
+// In weekly mode: which envelopes are running ahead for the month, and what has been set aside
+// this week to catch it up. Nothing to say when every one is on pace and untouched.
+export function monthNote(all: CategoryBudgets): { text: string; tone: Tone } | null {
+  if (all.period !== "week") return null;
+  const rows = everyday(all);
+  const ahead = rows.filter((row) => row.monthly.offPace && row.held === 0).map((row) => row.name);
+  const aside = rows.reduce((sum, row) => sum + row.share - row.allowance, 0);
+  const set = aside > 0 ? `${exact(aside)} set aside this week` : "";
+  const thisMonth = monthName(all.month);
+  return ahead.length
+    ? {
+        text: `Ahead of pace for ${thisMonth}: ${ahead.join(", ")}${set ? ` · ${set}` : ""}`,
+        tone: "ahead",
+      }
+    : set
+      ? { text: `${set} to catch ${thisMonth} up`, tone: "ok" }
+      : null;
 }
 // The days of this week, or the weeks of this month, with how far through them today is.
 export function periodSteps(all: CategoryBudgets) {
@@ -330,10 +374,122 @@ export function donors(all: CategoryBudgets, row: CategoryBudget) {
         from: other.row.name,
         to: row.name,
         amount: pence(Math.min(other.spare, need)),
+        ...(all.period === "week" ? { month: all.month } : {}),
       } satisfies BudgetMove,
     }));
 }
-// The moves in this period that this envelope took part in, as sentences that can be undone.
+// A weekly envelope against its calendar month: what is spent of the month's budget and where
+// the pace is today, moved along by what other envelopes covered or were lent.
+export function monthView(all: CategoryBudgets, row: CategoryBudget) {
+  if (all.period !== "week" || row.behaviour !== "reset") return null;
+  const { pace, covered, lent, ahead, over, offPace } = row.monthly;
+  const net = covered - lent;
+  const tone: Tone = over > 0 ? "over" : offPace ? "ahead" : "ok";
+  return {
+    title: `${monthName(all.month)} so far`,
+    status:
+      over > 0
+        ? `${exact(over)} over budget`
+        : offPace
+          ? `${exact(ahead)} ahead of pace`
+          : "On pace",
+    tone,
+    spent: share(row.spent, row.budget),
+    pace: share(pace + net, row.budget),
+    spentText: `${exact(row.spent)} of ${exact(row.budget)}`,
+    paceText:
+      net > 0
+        ? `Pace ${exact(pace)} + ${exact(net)} covered`
+        : net < 0
+          ? `Pace ${exact(pace)} − ${exact(net)} lent out`
+          : `Pace today ${exact(pace)}`,
+  };
+}
+// Two ways to get a weekly envelope's month back on pace: spend less on it this week, by a
+// share of the gap for each week left or by all of it, or have another envelope pay for it.
+// Offered once per envelope per week.
+export function catchUp(all: CategoryBudgets, row: CategoryBudget) {
+  if (all.period !== "week" || row.behaviour !== "reset") return null;
+  if (!row.monthly.offPace || row.held > 0) return null;
+  const thisMonth = monthName(all.month);
+  const gap = Math.max(0, row.monthly.ahead);
+  const weekOver = Math.max(0, row.periodSpent - row.allowance);
+  const room = Math.max(0, row.allowance - row.periodSpent);
+  const gentle = Math.min(room, Math.ceil(gap / all.weeksLeft));
+  const whole = Math.min(room, gap);
+  const hold = (amount: number, note: string) => ({
+    label: `Hold back ${exact(amount)}`,
+    note,
+    hold: { period: all.span.key, category: row.name, amount: pence(amount) } satisfies BudgetHold,
+  });
+  const need = Math.max(gap, weekOver);
+  return {
+    title: `Get ${thisMonth} back on pace`,
+    intro: `Either way only this week’s envelopes change, and you can undo it.${
+      weekOver > 0 ? ` Covering it also clears this week’s ${exact(weekOver)} overspend.` : ""
+    }`,
+    holdTitle: `Spend less on ${row.name} this week`,
+    holds: [
+      ...(gentle > 0 && gentle < whole
+        ? [hold(gentle, `Spread over the ${all.weeksLeft} weeks left in ${thisMonth}`)]
+        : []),
+      ...(whole > 0
+        ? [hold(whole, whole < gap ? "Everything left this week" : "All of it this week")]
+        : []),
+    ],
+    lenders: everyday(all)
+      .map((other) => ({ row: other, spare: other.allowance - other.periodSpent }))
+      // An envelope that is itself ahead for the month has nothing to lend.
+      .filter(
+        (other) => other.row.name !== row.name && other.spare > 0 && !other.row.monthly.offPace,
+      )
+      .sort((a, b) => b.spare - a.spare)
+      .slice(0, 3)
+      .map((other) => {
+        const amount = Math.min(need, other.spare);
+        return {
+          name: other.row.name,
+          categoryIds: other.row.categoryIds,
+          take: exact(amount),
+          note: `of ${exact(other.spare)} spare`,
+          label: `Cover ${exact(amount)} from ${other.row.name}`,
+          move: {
+            period: all.span.key,
+            from: other.row.name,
+            to: row.name,
+            amount: pence(amount),
+            // Only what clears this week's overspend can be spent; the rest pays for the month.
+            received: pence(Math.min(amount, weekOver)),
+            month: all.month,
+          } satisfies BudgetMove,
+        };
+      }),
+  };
+}
+// What this envelope is holding back this week, as sentences that can be undone.
+export function holdsFor(
+  plan: Pick<BudgetPlan, "liveBudgetHolds">,
+  all: CategoryBudgets,
+  row: CategoryBudget,
+) {
+  if (all.period !== "week" || row.behaviour !== "reset") return [];
+  const thisMonth = monthName(all.month);
+  return (plan.liveBudgetHolds ?? [])
+    .filter((hold) => hold.period === all.span.key && sameName(hold.category, row.name))
+    .map((hold) => {
+      const rest = row.monthly.ahead - hold.amount;
+      return {
+        hold,
+        text: `${exact(hold.amount)} held back this week. ${
+          rest > 0
+            ? `${exact(rest)} of what ${thisMonth} is ahead by is left for the weeks after.`
+            : `That covers what ${thisMonth} is ahead by.`
+        }`,
+      };
+    });
+}
+// The moves that count in this period and that this envelope took part in, as sentences that
+// can be undone. A month counts the moves made in its weeks.
 export function movesFor(
   plan: Pick<BudgetPlan, "liveBudgetMoves">,
   all: CategoryBudgets,
@@ -344,7 +500,8 @@ export function movesFor(
   return (plan.liveBudgetMoves ?? [])
     .filter(
       (move) =>
-        move.period === all.span.key &&
+        (all.period === "week" ? move.period : (move.month ?? move.period.slice(0, 7))) ===
+          all.span.key &&
         (sameName(move.from, row.name) || sameName(move.to, row.name)) &&
         names.some((name) => sameName(move.from, name)) &&
         names.some((name) => sameName(move.to, name)),
@@ -352,8 +509,8 @@ export function movesFor(
     .map((move) => ({
       move,
       text: sameName(move.to, row.name)
-        ? `${exact(move.amount)} moved in from ${canonicalCategory(move.from, names)} for this ${all.period}.`
-        : `${exact(move.amount)} moved out to ${canonicalCategory(move.to, names)} for this ${all.period}.`,
+        ? `${exact(move.amount)} covered by ${canonicalCategory(move.from, names)} this ${all.period}.`
+        : `${exact(move.amount)} set aside this ${all.period} to cover ${canonicalCategory(move.to, names)}.`,
     }));
 }
 // What was spent from an envelope in its period, newest first.

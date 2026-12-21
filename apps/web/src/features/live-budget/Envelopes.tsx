@@ -4,15 +4,22 @@ import type { BudgetPlan, CategoryBudget, CategoryBudgets } from "@wealth/domain
 import type { LedgerEntry } from "../analysis/ledgerModel";
 import { BudgetDetail, type DetailActions } from "./BudgetDetail";
 import { envelopeView, monthName } from "./liveBudgetModel";
-import { envelopeGrid, EnvelopeTile, SectionHeading, Summary } from "./parts";
+import { asideHatch, envelopeGrid, EnvelopeTile, SectionHeading, Summary } from "./parts";
 
-// The envelope that most needs looking at: the one furthest over, else the first.
+// The envelope that most needs looking at: the one furthest over, else in weekly mode the one
+// furthest ahead for the month, else the first.
 const startWith = (all: CategoryBudgets) => {
   const everyday = all.budgets.filter((row) => row.behaviour === "reset");
   const over = everyday
     .filter((row) => row.periodSpent > row.allowance)
     .sort((a, b) => b.periodSpent - b.allowance - (a.periodSpent - a.allowance))[0];
-  return over ?? everyday[0] ?? all.budgets[0];
+  const ahead =
+    all.period === "week"
+      ? everyday
+          .filter((row) => row.monthly.offPace && row.held === 0)
+          .sort((a, b) => b.monthly.ahead - a.monthly.ahead)[0]
+      : undefined;
+  return over ?? ahead ?? everyday[0] ?? all.budgets[0];
 };
 
 // The page: what is left, every budget as an envelope that drains, and one of them up close.
@@ -25,7 +32,7 @@ export function Envelopes({
   actions,
 }: {
   readonly all: CategoryBudgets;
-  readonly plan: Pick<BudgetPlan, "liveBudgetMoves">;
+  readonly plan: Pick<BudgetPlan, "liveBudgetMoves" | "liveBudgetHolds">;
   readonly entries: readonly LedgerEntry[];
   readonly today: string;
   readonly actions: DetailActions;
@@ -73,12 +80,29 @@ export function Envelopes({
               <SectionHeading
                 title={`${all.period === "week" ? "This week" : monthName(all.month)}’s envelopes`}
               >
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <Box
+                  sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px" }}
+                >
                   <Box
                     aria-hidden
                     sx={{ width: 18, borderTop: "1.5px dashed", borderColor: "text.secondary" }}
                   />
                   Where the level should be by tonight
+                  {everyday.some((row) => row.given + row.held > 0) && (
+                    <>
+                      <Box
+                        aria-hidden
+                        sx={{
+                          ml: 1,
+                          width: 14,
+                          height: 10,
+                          borderRadius: "2px",
+                          backgroundImage: asideHatch,
+                        }}
+                      />
+                      Set aside this {all.period}
+                    </>
+                  )}
                 </Box>
               </SectionHeading>
               {tiles(everyday)}

@@ -94,6 +94,18 @@ export const budgetInput = z.object({
           from: z.string().trim().min(1).max(80),
           to: z.string().trim().min(1).max(80),
           amount: nonnegative,
+          received: nonnegative.optional(),
+          month: period.optional(),
+        }),
+      )
+      .max(500)
+      .default([]),
+    liveBudgetHolds: z
+      .array(
+        z.object({
+          period: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the week's Monday as YYYY-MM-DD."),
+          category: z.string().trim().min(1).max(80),
+          amount: nonnegative,
         }),
       )
       .max(500)

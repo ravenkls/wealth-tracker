@@ -6,8 +6,10 @@ import {
   everydayTotals,
   monthWeeks,
   withBudgetBehaviour,
+  withBudgetHold,
   withBudgetMove,
   withCarriedIn,
+  withoutBudgetHold,
   withoutBudgetMove,
 } from "./category-budgets";
 import { pence } from "./money";
@@ -167,8 +169,9 @@ it("moves money between everyday budgets for one period only", () => {
   expect(row(weekly, "Holidays")).toMatchObject({ moved: 0, allowance: 30000 });
   // The total across everyday budgets is unchanged by a move.
   expect(everydayTotals(weekly.budgets).budget).toBe(7154 + 1200);
+  // A month counts every move made in it, the ones made week by week included.
   const monthly = categoryBudgets(input);
-  expect(row(monthly, "Food")).toMatchObject({ moved: 2000, allowance: 33000 });
+  expect(row(monthly, "Food")).toMatchObject({ moved: 2500, allowance: 33500 });
 
   const move = { period: "2026-12-14", from: "Fun", to: "Food", amount: pence(300) };
   const old = { period: "2026-05", from: "Fun", to: "Food", amount: pence(100) };
@@ -250,4 +253,94 @@ it("changes how a category behaves without losing an existing pot", () => {
   expect(withCarriedIn(plan, "Holidays", pence(84000), current).liveBudgetRollovers).toEqual([
     { category: "Holidays", since: "2026-12", opening: 84000 },
   ]);
+});
+it("holds a week back, and lets another budget cover it, to catch the month up", () => {
+  const base = {
+    ...plan,
+    expenses: [...plan.expenses, line("Fun", 5200)],
+  } as BudgetPlan;
+  const input = {
+    categories: [...categories, { id: "games", name: "Games", budgetCategory: "Fun" }],
+    today: "2026-12-17",
+    spending: [
+      spend("2026-12-02", "groceries", 12000),
+      spend("2026-12-09", "groceries", 8000),
+      spend("2026-12-15", "groceries", 3000),
+    ],
+  };
+  const row = (all: ReturnType<typeof categoryBudgets>, name: string) =>
+    all.budgets.find((item) => item.name === name)!;
+  // On pace for the week, but 23000 spent against a pace of 17000 by the 17th of the month.
+  const before = categoryBudgets({ ...input, plan: base, period: "week" });
+  expect(before.weeksLeft).toBe(3);
+  expect(row(before, "Food")).toMatchObject({
+    allowance: 7154,
+    periodSpent: 3000,
+    monthly: { pace: 17000, covered: 0, lent: 0, ahead: 6000, over: -8000, offPace: true },
+  });
+  expect(row(before, "Fun").monthly).toMatchObject({ ahead: -2852, offPace: false });
+  expect(row(before, "Holidays").monthly).toMatchObject({ ahead: 0, offPace: false });
+
+  const caught = {
+    ...base,
+    liveBudgetHolds: [
+      { period: "2026-12-14", category: "food", amount: pence(2000) },
+      { period: "2026-12-07", category: "Food", amount: pence(700) },
+      // Only an everyday budget can be held back.
+      { period: "2026-12-14", category: "Holidays", amount: pence(500) },
+    ],
+    liveBudgetMoves: [
+      // Fun pays 1000 of the month's overshoot. Food gets none of it to spend this week.
+      {
+        period: "2026-12-14",
+        from: "Fun",
+        to: "Food",
+        amount: pence(1000),
+        received: pence(0),
+        month: "2026-12",
+      },
+      // A week that began in November, covered on the 1st for December.
+      { period: "2026-11-30", from: "Fun", to: "Food", amount: pence(400), month: "2026-12" },
+      // Without a month it counts towards the month of its Monday.
+      { period: "2026-11-30", from: "Fun", to: "Food", amount: pence(50) },
+    ],
+  } as BudgetPlan;
+  const weekly = categoryBudgets({ ...input, plan: caught, period: "week" });
+  expect(row(weekly, "Food")).toMatchObject({
+    share: 7154,
+    moved: 0,
+    taken: 1000,
+    given: 0,
+    held: 2000,
+    allowance: 5154,
+    monthly: { covered: 1400, ahead: 4600, offPace: true },
+  });
+  expect(row(weekly, "Food").history.at(-1)).toMatchObject({ allowance: 6454 });
+  expect(row(weekly, "Fun")).toMatchObject({
+    moved: -1000,
+    given: 1000,
+    held: 0,
+    allowance: 200,
+    monthly: { lent: 1400, ahead: -1452 },
+  });
+  expect(row(weekly, "Holidays")).toMatchObject({ held: 0, allowance: 30000 });
+  // What is held back, and a cover that adds no spending room, come off what is left to spend.
+  expect(everydayTotals(weekly.budgets).budget).toBe(5154 + 200);
+  // In a month the cover counts in full and a week's hold does nothing.
+  const monthly = categoryBudgets({ ...input, plan: caught });
+  expect(row(monthly, "Food")).toMatchObject({ moved: 1400, held: 0, allowance: 32400 });
+  expect(row(monthly, "Fun")).toMatchObject({ moved: -1400, allowance: 3800 });
+
+  const hold = { period: "2026-12-14", category: "Food", amount: pence(900) };
+  const old = { period: "2026-05-04", category: "Food", amount: pence(100) };
+  const recent = { period: "2026-06-08", category: "Food", amount: pence(100) };
+  expect(withBudgetHold({ liveBudgetHolds: [old, recent] }, hold, "2026-12-17")).toEqual({
+    liveBudgetHolds: [recent, hold],
+  });
+  expect(withBudgetHold({}, { ...hold, amount: pence(0) }, "2026-12-17").liveBudgetHolds).toEqual(
+    [],
+  );
+  expect(withoutBudgetHold({ liveBudgetHolds: [hold, recent, hold] }, hold)).toEqual({
+    liveBudgetHolds: [hold, recent],
+  });
 });

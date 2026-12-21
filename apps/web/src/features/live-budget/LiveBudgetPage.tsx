@@ -7,8 +7,10 @@ import {
   month,
   monthlyBudgets,
   withBudgetBehaviour,
+  withBudgetHold,
   withBudgetMove,
   withCarriedIn,
+  withoutBudgetHold,
   withoutBudgetMove,
   type BudgetPeriod,
   type BudgetPlan,
@@ -73,6 +75,8 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
     onCarriedIn: (row, carried) => save.mutate(withCarriedIn(plan!, row.name, carried, thisMonth)),
     onMove: (move) => save.mutate(withBudgetMove(plan!, move, today)),
     onUndoMove: (move) => save.mutate(withoutBudgetMove(plan!, move)),
+    onHold: (hold) => save.mutate(withBudgetHold(plan!, hold, today)),
+    onUndoHold: (hold) => save.mutate(withoutBudgetHold(plan!, hold)),
   };
   const choose = (next: BudgetPeriod) => {
     setChosen(next);

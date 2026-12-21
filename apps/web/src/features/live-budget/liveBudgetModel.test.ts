@@ -3,11 +3,15 @@ import { categoryBudgets, month, pence, type BudgetPeriod, type BudgetPlan } fro
 import type { LedgerEntry } from "../analysis/ledgerModel";
 import {
   countdown,
+  catchUp,
   donors,
   envelopeView,
   freeNow,
   historyView,
+  holdsFor,
   ledgerRange,
+  monthNote,
+  monthView,
   movesFor,
   nowView,
   periodSteps,
@@ -197,7 +201,7 @@ it("offers the envelopes with money to spare to cover one that is over", () => {
       categoryIds: ["food"],
       spare: "£42.00 spare",
       label: "Cover £5.50 from Food",
-      move: { period: "2026-12-14", from: "Food", to: "Fun", amount: 550 },
+      move: { period: "2026-12-14", from: "Food", to: "Fun", amount: 550, month: "2026-12" },
     },
   ]);
   expect(donors(weekly, row(weekly, "Food"))).toEqual([]);
@@ -219,13 +223,15 @@ it("offers the envelopes with money to spare to cover one that is over", () => {
   ]);
   expect(summary(covered).value).toBe("£36.50");
   expect(movesFor(moves, covered, row(covered, "Fun")).map((entry) => entry.text)).toEqual([
-    "£5.50 moved in from Food for this week.",
+    "£5.50 covered by Food this week.",
   ]);
   expect(movesFor(moves, covered, row(covered, "Food")).map((entry) => entry.text)).toEqual([
-    "£5.50 moved out to Fun for this week.",
+    "£5.50 set aside this week to cover Fun.",
   ]);
-  // A move belongs to its week alone.
-  expect(movesFor(moves, monthly, row(monthly, "Fun"))).toEqual([]);
+  // A cover made in a week counts in its month too.
+  expect(movesFor(moves, monthly, row(monthly, "Fun")).map((entry) => entry.text)).toEqual([
+    "£5.50 covered by Food this month.",
+  ]);
 });
 it("lists what came out of an envelope in its period, newest first", () => {
   const entry = (date: string, categoryId: string, amount: number, merchant: string) =>
@@ -268,4 +274,126 @@ it("loads the shared window unless a pot started before it", () => {
     }).from;
   expect(old("2025-06")).toBe("2025-06-01");
   expect(old("2020-01")).toBe("2024-12-01");
+});
+it("catches a month up from inside a week: hold back, or cover from another envelope", () => {
+  const names = ["Food", "Fun", "Shop"];
+  const make = (extra: Partial<BudgetPlan> = {}, period: BudgetPeriod = "week") =>
+    categoryBudgets({
+      plan: {
+        expenses: [line("Food", 31200), line("Fun", 5200), line("Shop", 20000)],
+        ...extra,
+      } as BudgetPlan,
+      period,
+      categories: names.map((name) => ({ id: name.toLowerCase(), name, budgetCategory: name })),
+      today: "2026-12-17",
+      spending: [
+        { date: "2026-12-02", categoryId: "food", amount: 9000 },
+        { date: "2026-12-09", categoryId: "food", amount: 9000 },
+        { date: "2026-12-15", categoryId: "food", amount: 3000 },
+        { date: "2026-12-03", categoryId: "fun", amount: 2000 },
+        { date: "2026-12-16", categoryId: "fun", amount: 1750 },
+      ],
+    });
+  const all = make();
+  // Food is fine this week (£30 of £72) but £210 of December's £312 is gone by the 17th.
+  expect(envelopeView(all, row(all, "Food"))).toMatchObject({
+    status: "On pace",
+    band: 0,
+    month: { text: "December: £38.90 ahead", tone: "ahead" },
+  });
+  expect(envelopeView(all, row(all, "Shop")).month).toBeNull();
+  expect(monthNote(all)).toEqual({ text: "Ahead of pace for December: Food, Fun", tone: "ahead" });
+  expect(monthView(all, row(all, "Food"))).toMatchObject({
+    title: "December so far",
+    status: "£38.90 ahead of pace",
+    tone: "ahead",
+    spentText: "£210.00 of £312.00",
+    paceText: "Pace today £171.10",
+  });
+  const food = catchUp(all, row(all, "Food"))!;
+  expect(food.holds).toEqual([
+    {
+      label: "Hold back £12.97",
+      note: "Spread over the 3 weeks left in December",
+      hold: { period: "2026-12-14", category: "Food", amount: 1297 },
+    },
+    {
+      label: "Hold back £38.90",
+      note: "All of it this week",
+      hold: { period: "2026-12-14", category: "Food", amount: 3890 },
+    },
+  ]);
+  // Fun is over this week and ahead for December itself, so only Shop can lend.
+  expect(food.lenders).toEqual([
+    {
+      name: "Shop",
+      categoryIds: ["shop"],
+      take: "£38.90",
+      note: "of £46.15 spare",
+      label: "Cover £38.90 from Shop",
+      move: {
+        period: "2026-12-14",
+        from: "Shop",
+        to: "Food",
+        amount: 3890,
+        received: 0,
+        month: "2026-12",
+      },
+    },
+  ]);
+  // Nothing happens in monthly mode, or to an envelope that is on pace.
+  expect(catchUp(all, row(all, "Shop"))).toBeNull();
+  expect(catchUp(make({}, "month"), row(all, "Food"))).toBeNull();
+  expect(monthView(make({}, "month"), row(all, "Food"))).toBeNull();
+  expect(monthNote(make({}, "month"))).toBeNull();
+
+  const holds = { liveBudgetHolds: [food.holds[0]!.hold] };
+  const held = make(holds);
+  expect(envelopeView(held, row(held, "Food"))).toMatchObject({
+    amount: "£29.03",
+    detail: "of £59.03",
+    band: 1297 / 7200,
+    level: 2903 / 7200,
+    month: { text: "December: £12.97 held back", tone: "neutral" },
+  });
+  expect(catchUp(held, row(held, "Food"))).toBeNull();
+  expect(holdsFor(holds, held, row(held, "Food")).map((entry) => entry.text)).toEqual([
+    "£12.97 held back this week. £25.93 of what December is ahead by is left for the weeks after.",
+  ]);
+  expect(monthNote(held)).toEqual({
+    text: "Ahead of pace for December: Fun · £12.97 set aside this week",
+    tone: "ahead",
+  });
+
+  const moves = { liveBudgetMoves: [food.lenders[0]!.move] };
+  const covered = make(moves);
+  // Food gets nothing more to spend this week; the month is what was paid for.
+  expect(envelopeView(covered, row(covered, "Food"))).toMatchObject({
+    amount: "£42.00",
+    month: { text: "December: £38.90 covered", tone: "neutral" },
+  });
+  expect(monthView(covered, row(covered, "Food"))).toMatchObject({
+    status: "On pace",
+    paceText: "Pace £171.10 + £38.90 covered",
+  });
+  expect(catchUp(covered, row(covered, "Food"))).toBeNull();
+  expect(envelopeView(covered, row(covered, "Shop"))).toMatchObject({
+    amount: "£7.25",
+    band: 3890 / 4615,
+    month: { text: "December: £38.90 lent out", tone: "neutral" },
+  });
+  expect(summary(covered).value).toBe("£43.75");
+
+  // Fun is over this week too. Covering the month clears the week's overspend with it.
+  const fun = catchUp(all, row(all, "Fun"))!;
+  expect(fun.holds).toEqual([]);
+  expect(fun.intro).toContain("Covering it also clears this week’s £5.50 overspend.");
+  expect(fun.lenders[0]!.move).toMatchObject({ from: "Shop", amount: 898, received: 550 });
+  expect(donors(all, row(all, "Fun"))).not.toEqual([]);
+  const cleared = make({ liveBudgetMoves: [fun.lenders[0]!.move] });
+  expect(envelopeView(cleared, row(cleared, "Fun"))).toMatchObject({
+    amount: "£0.00",
+    status: "Covered",
+    month: { text: "December: £8.98 covered", tone: "neutral" },
+  });
 });

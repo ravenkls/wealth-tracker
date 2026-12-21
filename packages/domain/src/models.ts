@@ -50,6 +50,18 @@ export interface BudgetMove {
   from: string;
   to: string;
   amount: Pence;
+  // How much of it the receiver may spend in a week: all of it unless stated. A move made to
+  // catch a month up adds only what clears that week's overspend, never fresh spending room.
+  received?: Pence | undefined;
+  // The month a week's move counts towards (YYYY-MM); the month of its Monday unless stated.
+  month?: string | undefined;
+}
+// Money held back from one resetting budget category for one week, named by its Monday, so
+// that its month gets back on pace.
+export interface BudgetHold {
+  period: string;
+  category: string;
+  amount: Pence;
 }
 export interface BudgetPlan {
   forecastAssumptions?: ForecastAssumptions;
@@ -60,6 +72,7 @@ export interface BudgetPlan {
   // Whether the resetting categories start again every Monday or on the 1st.
   liveBudgetPeriod?: "week" | "month";
   liveBudgetMoves?: BudgetMove[];
+  liveBudgetHolds?: BudgetHold[];
   salary: Pence;
   payFrequency: PayFrequency;
   sideIncome: Pence;

@@ -236,7 +236,16 @@ export const asideHatch =
   "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 7px)";
 // The well under a tile: money drains out of it as it is spent, and the dashed line is where
 // the level should be by tonight. Money set aside is a hatched band off the top.
-function Well({ view, colour }: { readonly view: EnvelopeView; readonly colour: string }) {
+function Well({
+  view,
+  colour,
+  quick,
+}: {
+  readonly view: EnvelopeView;
+  readonly colour: string;
+  // Follows a drag rather than easing after it.
+  readonly quick: boolean;
+}) {
   const level = view.level > 0 ? Math.max(6, Math.round(view.level * WELL)) : 0;
   const band = view.band > 0 ? Math.max(7, Math.round(view.band * WELL)) : 0;
   return (
@@ -257,7 +266,8 @@ function Well({ view, colour }: { readonly view: EnvelopeView; readonly colour: 
           height: level,
           bgcolor: `color-mix(in srgb, ${colour} 26%, transparent)`,
           boxShadow: level ? `inset 0 2px 0 ${colour}` : "none",
-          transition: "height .5s cubic-bezier(.2,.8,.2,1)",
+          transition: quick ? "height .15s ease-out" : "height .5s cubic-bezier(.2,.8,.2,1)",
+          "@media (prefers-reduced-motion: reduce)": { transition: "none" },
         }}
       />
       {view.over && (
@@ -306,11 +316,14 @@ export function EnvelopeTile({
   row,
   view,
   selected,
+  preview = false,
   onSelect,
 }: {
   readonly row: CategoryBudget;
   readonly view: EnvelopeView;
   readonly selected: boolean;
+  // Showing where a move that is not made yet would leave it.
+  readonly preview?: boolean;
   readonly onSelect: () => void;
 }) {
   return (
@@ -327,8 +340,10 @@ export function EnvelopeTile({
         overflow: "hidden",
         bgcolor: "background.paper",
         border: 1,
-        borderColor: selected ? "text.secondary" : "divider",
-        boxShadow: (theme) => (selected ? `0 0 0 1px ${theme.palette.text.secondary}` : "none"),
+        borderStyle: preview ? "dashed" : "solid",
+        borderColor: preview ? "primary.main" : selected ? "text.secondary" : "divider",
+        boxShadow: (theme) =>
+          selected && !preview ? `0 0 0 1px ${theme.palette.text.secondary}` : "none",
         transition: "transform .15s, border-color .15s",
         "@media (hover: hover)": { "&:hover": { transform: "translateY(-2px)" } },
       }}
@@ -339,6 +354,26 @@ export function EnvelopeTile({
           <Typography noWrap sx={{ fontSize: 14.5, fontWeight: 550 }}>
             {view.name}
           </Typography>
+          {preview && (
+            <Typography
+              component="span"
+              sx={{
+                ml: "auto",
+                flexShrink: 0,
+                px: 0.75,
+                py: 0.25,
+                borderRadius: "6px",
+                fontSize: 10.5,
+                fontWeight: 700,
+                letterSpacing: ".5px",
+                textTransform: "uppercase",
+                color: "primary.main",
+                bgcolor: "var(--app-accent-soft)",
+              }}
+            >
+              Preview
+            </Typography>
+          )}
         </Box>
         {/* The words after the figure drop to their own line on a narrow tile instead of being cut off. */}
         <Box
@@ -397,7 +432,7 @@ export function EnvelopeTile({
           </Typography>
         )}
       </Box>
-      <Well view={view} colour={envelopeColour(row)} />
+      <Well view={view} colour={envelopeColour(row)} quick={preview} />
       <Box component="span" sx={screenReaderOnly}>
         {selected ? "Selected" : "Show details"}
       </Box>

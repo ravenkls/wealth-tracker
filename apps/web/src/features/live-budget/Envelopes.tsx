@@ -1,9 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Box, Button, Drawer, Paper, useMediaQuery, useTheme } from "@mui/material";
-import type { BudgetPlan, CategoryBudget, CategoryBudgets } from "@wealth/domain";
+import {
+  withBudgetHold,
+  withBudgetMove,
+  type BudgetPlan,
+  type CategoryBudget,
+  type CategoryBudgets,
+} from "@wealth/domain";
 import type { LedgerEntry } from "../analysis/ledgerModel";
-import { BudgetDetail, type DetailActions } from "./BudgetDetail";
-import { envelopeView, monthName } from "./liveBudgetModel";
+import { BudgetDetail, type DetailActions, type Moving } from "./BudgetDetail";
+import { envelopeView, monthName, moveEffect, mover, type MoverChoice } from "./liveBudgetModel";
 import { asideHatch, envelopeGrid, EnvelopeTile, SectionHeading, Summary } from "./parts";
 
 // The envelope that most needs looking at: the one furthest over, else in weekly mode the one
@@ -30,12 +36,15 @@ export function Envelopes({
   entries,
   today,
   actions,
+  preview,
 }: {
   readonly all: CategoryBudgets;
   readonly plan: Pick<BudgetPlan, "liveBudgetMoves" | "liveBudgetHolds">;
   readonly entries: readonly LedgerEntry[];
   readonly today: string;
   readonly actions: DetailActions;
+  // Every budget as it would stand with settings that are not saved yet.
+  readonly preview: (settings: Partial<BudgetPlan>) => CategoryBudgets;
 }) {
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up("lg"));
@@ -45,6 +54,41 @@ export function Envelopes({
   // The envelope the page opens on stays put while you fix it, rather than jumping to the next one.
   const [opening] = useState(() => startWith(all)?.name ?? null);
   const shown = find(picked) ?? (wide ? (find(opening) ?? startWith(all)) : undefined);
+  // Money being moved into the envelope on show: the choice so far, and every budget as that
+  // choice would leave it, so the tiles can show the result before it is saved.
+  const [choice, setChoice] = useState<MoverChoice | null>(null);
+  const select = (name: string | null) => {
+    setPicked(name);
+    setChoice(null);
+  };
+  const { view, next } = useMemo(() => {
+    const view = shown && choice ? mover(all, shown, choice) : null;
+    const draft = view?.draft;
+    return {
+      view,
+      next: !draft
+        ? all
+        : preview(
+            draft.kind === "move"
+              ? withBudgetMove(plan, draft.move, today)
+              : withBudgetHold(plan, draft.hold, today),
+          ),
+    };
+  }, [all, shown, choice, plan, today, preview]);
+  const touched = view?.draft && shown ? [shown.name, view.from] : [];
+  const moving: Moving = {
+    view,
+    effect: view && shown ? moveEffect(all, next, shown, view) : [],
+    open: () => setChoice({ from: null, amount: null }),
+    choose: setChoice,
+    close: () => setChoice(null),
+    confirm: () => {
+      const draft = view?.draft;
+      const done = () => setChoice(null);
+      if (draft?.kind === "move") actions.onMove(draft.move, done);
+      else if (draft) actions.onHold(draft.hold, done);
+    },
+  };
   const detail = (row: CategoryBudget) => (
     <BudgetDetail
       all={all}
@@ -53,17 +97,20 @@ export function Envelopes({
       entries={entries}
       today={today}
       actions={actions}
+      moving={moving}
     />
   );
+  const after = (row: CategoryBudget) => next.budgets.find((other) => other.name === row.name);
   const tiles = (rows: readonly CategoryBudget[]) => (
     <Box sx={envelopeGrid}>
       {rows.map((row) => (
         <EnvelopeTile
           key={row.name}
           row={row}
-          view={envelopeView(all, row)}
+          view={envelopeView(next, after(row) ?? row)}
           selected={shown?.name === row.name}
-          onSelect={() => setPicked(row.name)}
+          preview={touched.includes(row.name)}
+          onSelect={() => select(row.name)}
         />
       ))}
     </Box>
@@ -88,7 +135,7 @@ export function Envelopes({
                     sx={{ width: 18, borderTop: "1.5px dashed", borderColor: "text.secondary" }}
                   />
                   Where the level should be by tonight
-                  {everyday.some((row) => row.given + row.held > 0) && (
+                  {next.budgets.some((row) => row.given + row.held > 0) && (
                     <>
                       <Box
                         aria-hidden
@@ -125,7 +172,7 @@ export function Envelopes({
             component="aside"
             aria-label={`${shown.name} in detail`}
             sx={{
-              flex: "0 0 344px",
+              flex: "0 0 372px",
               minWidth: 0,
               p: 2.75,
               position: "sticky",
@@ -141,7 +188,7 @@ export function Envelopes({
       <Drawer
         anchor={phone ? "bottom" : "right"}
         open={!wide && !!shown}
-        onClose={() => setPicked(null)}
+        onClose={() => select(null)}
         slotProps={{
           paper: {
             sx: phone
@@ -173,9 +220,11 @@ export function Envelopes({
               />
             )}
             {detail(shown)}
-            <Button variant="contained" size="large" onClick={() => setPicked(null)}>
-              Done
-            </Button>
+            {!view && (
+              <Button variant="contained" size="large" onClick={() => select(null)}>
+                Done
+              </Button>
+            )}
           </Box>
         )}
       </Drawer>

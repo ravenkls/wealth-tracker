@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Box, Button, Paper, Skeleton, Stack, Typography } from "@mui/material";
@@ -43,19 +43,24 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const [confirmed, setConfirmed] = useState<BudgetPeriod | null>(null);
   const period = chosen ?? plan?.liveBudgetPeriod ?? "month";
   const links = categories.data?.categories;
-  const all = useMemo(
-    () =>
-      plan && ledger.ready && links
-        ? categoryBudgets({
-            plan,
-            categories: links,
-            spending: spendingOf(ledger.entries),
-            today,
-            period,
-          })
-        : null,
-    [plan, ledger.ready, ledger.entries, links, today, period],
+  const spending = useMemo(
+    () => (ledger.ready ? spendingOf(ledger.entries) : null),
+    [ledger.ready, ledger.entries],
   );
+  const ready = !!plan && !!spending && !!links;
+  // Every budget as it stands, or as it would stand with settings that are not saved yet.
+  const budgets = useCallback(
+    (settings: Partial<BudgetPlan> = {}) =>
+      categoryBudgets({
+        plan: { ...plan!, ...settings },
+        categories: links!,
+        spending: spending!,
+        today,
+        period,
+      }),
+    [plan, links, spending, today, period],
+  );
+  const all = useMemo(() => (ready ? budgets() : null), [ready, budgets]);
   const refresh = useRefresh();
   const save = useMutation({
     mutationFn: (settings: Partial<BudgetPlan>) =>
@@ -73,9 +78,9 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
     onBehaviour: (row, behaviour) =>
       save.mutate(withBudgetBehaviour(plan!, row.name, behaviour, thisMonth)),
     onCarriedIn: (row, carried) => save.mutate(withCarriedIn(plan!, row.name, carried, thisMonth)),
-    onMove: (move) => save.mutate(withBudgetMove(plan!, move, today)),
+    onMove: (move, done) => save.mutate(withBudgetMove(plan!, move, today), { onSuccess: done }),
     onUndoMove: (move) => save.mutate(withoutBudgetMove(plan!, move)),
-    onHold: (hold) => save.mutate(withBudgetHold(plan!, hold, today)),
+    onHold: (hold, done) => save.mutate(withBudgetHold(plan!, hold, today), { onSuccess: done }),
     onUndoHold: (hold) => save.mutate(withoutBudgetHold(plan!, hold)),
   };
   const choose = (next: BudgetPeriod) => {
@@ -133,6 +138,7 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
             entries={ledger.entries}
             today={today}
             actions={actions}
+            preview={budgets}
           />
           <Unbudgeted all={all} />
         </Stack>

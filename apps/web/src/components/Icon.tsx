@@ -10,6 +10,7 @@ const paths = {
   check: "m5 12 4 4L19 6",
   refresh: "M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 6 M4 12l2 6a7 7 0 0 0 12-1",
   plus: "M12 5v14 M5 12h14",
+  minus: "M5 12h14",
   chevron: "m9 5 7 7-7 7",
   down: "m7 10 5 5 5-5",
   close: "m6 6 12 12 M6 18 18 6",

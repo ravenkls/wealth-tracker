@@ -175,8 +175,12 @@ export function categoryBudgets(input: {
     if (item.date > input.today) continue;
     if (item.date < first) first = item.date;
     const name = item.categoryId ? linked.get(item.categoryId) : undefined;
-    if (name) byDate.set(name, [...(byDate.get(name) ?? []), [item.date, item.amount]]);
-    else if (item.date.startsWith(current)) {
+    if (name) {
+      // Added in place: this runs again for every step of a previewed change.
+      const dated = byDate.get(name) ?? [];
+      dated.push([item.date, item.amount]);
+      byDate.set(name, dated);
+    } else if (item.date.startsWith(current)) {
       const category = item.categoryId ? known.get(item.categoryId) : undefined;
       if (!category) uncategorised += item.amount;
       else if (categoryRole(category) === "spending")

@@ -194,9 +194,8 @@ export function BudgetDetail({
   const everyday = row.behaviour === "reset";
   const month = monthView(all, row);
   const fix = catchUp(all, row);
-  // Catching the month up from another envelope also clears this week's overspend, so the
-  // plain cover is only offered when there is nothing to catch up.
-  const cover = fix ? [] : donors(all, row);
+  // Over this week: cover exactly the overspend. Catching the month up comes after that.
+  const cover = donors(all, row);
   const held = holdsFor(plan, all, row);
   const moved = movesFor(plan, all, row);
   const spent = spentList(entries, all, row, today);
@@ -328,9 +327,7 @@ export function BudgetDetail({
             </Typography>
           )}
           {fix.lenders.length > 0 && (
-            <Typography sx={{ fontSize: 12.5, pt: 0.25 }}>
-              Or cover it from another envelope
-            </Typography>
+            <Typography sx={{ fontSize: 12.5, pt: 0.25 }}>{fix.coverTitle}</Typography>
           )}
           {fix.lenders.map((lender) => (
             <ButtonBase

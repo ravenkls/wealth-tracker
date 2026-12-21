@@ -406,28 +406,32 @@ export function monthView(all: CategoryBudgets, row: CategoryBudget) {
   };
 }
 // Two ways to get a weekly envelope's month back on pace: spend less on it this week, by a
-// share of the gap for each week left or by all of it, or have another envelope pay for it.
-// Offered once per envelope per week.
+// share of the gap for each week left or by all of it, or have another envelope pay this
+// week's share. Offered while it is not over this week and nothing is held back: an overspend
+// this week is covered first, for exactly what it is over by.
 export function catchUp(all: CategoryBudgets, row: CategoryBudget) {
   if (all.period !== "week" || row.behaviour !== "reset") return null;
-  if (!row.monthly.offPace || row.held > 0) return null;
+  if (!row.monthly.offPace || row.held > 0 || row.periodSpent > row.allowance) return null;
   const thisMonth = monthName(all.month);
   const gap = Math.max(0, row.monthly.ahead);
-  const weekOver = Math.max(0, row.periodSpent - row.allowance);
-  const room = Math.max(0, row.allowance - row.periodSpent);
-  const gentle = Math.min(room, Math.ceil(gap / all.weeksLeft));
+  const room = row.allowance - row.periodSpent;
+  // One week's share of the gap. Another envelope is never asked for more than this at once,
+  // so covering a month cannot empty it for a gap that has weeks left to close.
+  const part = Math.ceil(gap / all.weeksLeft);
+  const gentle = Math.min(room, part);
   const whole = Math.min(room, gap);
   const hold = (amount: number, note: string) => ({
     label: `Hold back ${exact(amount)}`,
     note,
     hold: { period: all.span.key, category: row.name, amount: pence(amount) } satisfies BudgetHold,
   });
-  const need = Math.max(gap, weekOver);
   return {
     title: `Get ${thisMonth} back on pace`,
-    intro: `Either way only this week’s envelopes change, and you can undo it.${
-      weekOver > 0 ? ` Covering it also clears this week’s ${exact(weekOver)} overspend.` : ""
-    }`,
+    intro: "Either way only this week’s envelopes change, and you can undo it.",
+    coverTitle:
+      part < gap
+        ? `Or cover this week’s ${exact(part)} from another envelope`
+        : "Or cover it from another envelope",
     holdTitle: `Spend less on ${row.name} this week`,
     holds: [
       ...(gentle > 0 && gentle < whole
@@ -446,7 +450,7 @@ export function catchUp(all: CategoryBudgets, row: CategoryBudget) {
       .sort((a, b) => b.spare - a.spare)
       .slice(0, 3)
       .map((other) => {
-        const amount = Math.min(need, other.spare);
+        const amount = Math.min(part, other.spare);
         return {
           name: other.row.name,
           categoryIds: other.row.categoryIds,
@@ -458,8 +462,8 @@ export function catchUp(all: CategoryBudgets, row: CategoryBudget) {
             from: other.row.name,
             to: row.name,
             amount: pence(amount),
-            // Only what clears this week's overspend can be spent; the rest pays for the month.
-            received: pence(Math.min(amount, weekOver)),
+            // It pays for the month. None of it is fresh spending room this week.
+            received: pence(0),
             month: all.month,
           } satisfies BudgetMove,
         };

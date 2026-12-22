@@ -34,10 +34,12 @@ import {
   moverOffer,
   movesFor,
   nowView,
+  potReset,
   spentList,
   type moveEffect,
   type MoverChoice,
   type MoverView,
+  usualPlaces,
 } from "./liveBudgetModel";
 import { Mover } from "./Mover";
 import { Dot, toneColour } from "./parts";
@@ -48,6 +50,9 @@ export interface DetailActions {
   readonly incompleteBefore: (row: CategoryBudget) => string | null;
   readonly onBehaviour: (row: CategoryBudget, behaviour: BudgetBehaviour) => void;
   readonly onCarriedIn: (row: CategoryBudget, value: Pence) => void;
+  // Brings a pot back to nothing, and takes that back.
+  readonly onResetPot: (row: CategoryBudget) => void;
+  readonly onUndoResetPot: (row: CategoryBudget) => void;
   // Saving a move or a hold calls `done` once the page shows it.
   readonly onMove: (move: BudgetMove, done: () => void) => void;
   readonly onUndoMove: (move: BudgetMove) => void;
@@ -203,6 +208,8 @@ export function BudgetDetail({
   const held = holdsFor(plan, all, row);
   const moved = movesFor(plan, all, row);
   const spent = spentList(entries, all, row, today);
+  const usual = usualPlaces(entries, all, row, today);
+  const reset = potReset(all, row);
   const history = historyView(all, row);
   const incompleteBefore = actions.incompleteBefore(row);
   return (
@@ -334,6 +341,32 @@ export function BudgetDetail({
             />
           ))}
 
+          {reset.done && (
+            <Undoable
+              text={reset.done}
+              disabled={actions.saving}
+              onUndo={() => actions.onUndoResetPot(row)}
+            />
+          )}
+
+          {reset.offer && (
+            <ButtonBase
+              disabled={actions.saving}
+              onClick={() => actions.onResetPot(row)}
+              sx={choice}
+            >
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 600 }}>{reset.offer.title}</Typography>
+                <Typography color="text.secondary" sx={{ fontSize: 12.5, textWrap: "pretty" }}>
+                  {reset.offer.reason}
+                </Typography>
+              </Box>
+              <Box sx={{ display: "flex", flexShrink: 0, color: "text.secondary" }}>
+                <Icon name="refresh" size={16} />
+              </Box>
+            </ButtonBase>
+          )}
+
           {offer && (
             <ButtonBase disabled={actions.saving} onClick={moving.open} sx={choice}>
               <Box sx={{ minWidth: 0 }}>
@@ -379,6 +412,40 @@ export function BudgetDetail({
               {(spent.more > 0 || !spent.items.length) && (
                 <Typography color="text.secondary" sx={{ ...line, py: 1.1 }}>
                   {spent.items.length ? `and ${spent.more} earlier` : "Nothing spent yet."}
+                </Typography>
+              )}
+            </Box>
+          )}
+
+          {usual.items.length > 0 && (
+            <Box>
+              <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, pb: 0.75 }}>
+                <Typography sx={heading}>{usual.title}</Typography>
+                <Typography sx={heading}>Past year</Typography>
+              </Box>
+              {usual.items.map((item) => (
+                <Box
+                  key={item.key}
+                  sx={{
+                    ...line,
+                    display: "flex",
+                    alignItems: "baseline",
+                    justifyContent: "space-between",
+                    gap: 1.5,
+                    py: 1.1,
+                  }}
+                >
+                  <Typography noWrap sx={{ minWidth: 0 }}>
+                    {item.what}
+                  </Typography>
+                  <Typography color="text.secondary" sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                    {item.detail}
+                  </Typography>
+                </Box>
+              ))}
+              {usual.more > 0 && (
+                <Typography color="text.secondary" sx={{ ...line, py: 1.1 }}>
+                  and {usual.more} other {usual.more === 1 ? "place" : "places"}
                 </Typography>
               )}
             </Box>

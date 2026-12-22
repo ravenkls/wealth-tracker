@@ -4,6 +4,7 @@ import {
   formatGbp,
   liveBudgetAt,
   pence,
+  potBalance,
   type BudgetBehaviour,
   type BudgetHold,
   type BudgetMove,
@@ -18,6 +19,8 @@ import {
   entryRole,
   fetchRange,
   HISTORY,
+  median,
+  merchantKey,
   shiftMonth,
   type LedgerEntry,
 } from "../analysis/ledgerModel";
@@ -113,8 +116,10 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
     month: null,
   };
   if (row.behaviour === "roll") {
-    const total = row.budget + row.carried;
-    const left = total - row.spent;
+    const left = potBalance(row);
+    // The pot before this month's spending: what the level is measured against.
+    const total = left + row.spent;
+    const cleared = row.cleared;
     return {
       ...base,
       amount: exact(left),
@@ -128,7 +133,9 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
         row.carried < 0
           ? `${pounds(-row.carried)} overspent before ${thisMonth}`
           : `${pounds(row.carried)} carried in`
-      }, ${pounds(row.spent)} spent in ${thisMonth}.`,
+      }, ${pounds(row.spent)} spent in ${thisMonth}.${
+        cleared ? ` Reset to £0 on ${dated(cleared.on, { day: "numeric", month: "long" })}.` : ""
+      }`,
       terms: [
         {
           label: `Carried in from ${monthName(shiftMonth(all.month, -1))}`,
@@ -136,6 +143,17 @@ export function envelopeView(all: CategoryBudgets, row: CategoryBudget): Envelop
         },
         { label: `${thisMonth}’s budget`, value: `+ ${exact(row.budget)}` },
         { label: `Spent in ${thisMonth}`, value: `− ${exact(row.spent)}` },
+        ...(cleared
+          ? [
+              {
+                label: `${cleared.amount < 0 ? "Cleared out" : "Written off"} on ${dated(
+                  cleared.on,
+                  { day: "numeric", month: "long" },
+                )}`,
+                value: `${cleared.amount < 0 ? "−" : "+"} ${exact(cleared.amount)}`,
+              },
+            ]
+          : []),
         { label: left < 0 ? "Overdrawn" : "In the pot now", value: exact(left), total: true },
       ],
       explain: `Whatever is in the pot on ${all.days} ${thisMonth} carries into ${next}, and an overspend carries too. As things stand ${
@@ -718,6 +736,81 @@ export function movesFor(
         : `${exact(move.amount)} set aside this ${all.period} for ${canonicalCategory(move.to, names)}.`,
     }));
 }
+// The way to reset a pot to nothing, and this month's reset as a sentence that can be undone.
+export function potReset(all: CategoryBudgets, row: CategoryBudget) {
+  if (row.behaviour !== "roll") return { offer: null, done: null };
+  const left = potBalance(row);
+  const next = monthName(shiftMonth(all.month, 1));
+  const cleared = row.cleared;
+  return {
+    offer:
+      left === 0
+        ? null
+        : {
+            title: "Reset pot to £0",
+            reason: `${
+              left < 0
+                ? `Writes off the ${exact(left)} it is overdrawn.`
+                : `Clears out the ${exact(left)} in it.`
+            } It still gets ${pounds(row.budget)} on 1 ${next}.`,
+          },
+    done: cleared
+      ? `Reset to £0 on ${dated(cleared.on, { day: "numeric", month: "long" })}: ${exact(cleared.amount)} ${
+          cleared.amount < 0 ? "cleared out" : "of overspending written off"
+        }.`
+      : null,
+  };
+}
+const spendingIn = (entries: readonly LedgerEntry[], row: CategoryBudget) => {
+  const ids = new Set(row.categoryIds);
+  return entries.filter(
+    (entry) =>
+      entry.currency === "GBP" &&
+      entry.amount < 0 &&
+      entryRole(entry) === "spending" &&
+      !!entry.categoryId &&
+      ids.has(entry.categoryId),
+  );
+};
+const placeName = (entry: LedgerEntry) => entry.merchant || entry.description || "Payment";
+// Where an envelope's money has gone over the past year, most often first, so the envelope
+// says what it is for even in a period with nothing spent.
+export function usualPlaces(
+  entries: readonly LedgerEntry[],
+  all: CategoryBudgets,
+  row: CategoryBudget,
+  today: string,
+  limit = 5,
+) {
+  const from = `${shiftMonth(all.month, -HISTORY)}-01`;
+  const places = new Map<string, { name: string; last: string; amounts: number[] }>();
+  for (const entry of spendingIn(entries, row)) {
+    if (entry.date < from || entry.date > today) continue;
+    const name = placeName(entry);
+    const key = merchantKey(name);
+    const place = places.get(key) ?? { name, last: entry.date, amounts: [] };
+    places.set(key, place);
+    place.amounts.push(-entry.amount);
+    // The newest spelling of a name is the one shown.
+    if (entry.date >= place.last) Object.assign(place, { name, last: entry.date });
+  }
+  const total = (amounts: readonly number[]) => amounts.reduce((sum, amount) => sum + amount, 0);
+  const ranked = [...places.entries()].sort(
+    ([, a], [, b]) => b.amounts.length - a.amounts.length || total(b.amounts) - total(a.amounts),
+  );
+  return {
+    title: "Usually goes on",
+    items: ranked.slice(0, limit).map(([key, place]) => ({
+      key,
+      what: place.name,
+      detail:
+        place.amounts.length === 1
+          ? `once, ${exact(place.amounts[0]!)}`
+          : `${place.amounts.length} times, about ${pounds(Math.round(median(place.amounts)))} each`,
+    })),
+    more: Math.max(0, ranked.length - limit),
+  };
+}
 // What was spent from an envelope in its period, newest first.
 export function spentList(
   entries: readonly LedgerEntry[],
@@ -727,18 +820,8 @@ export function spentList(
   limit = 6,
 ) {
   const from = row.behaviour === "reset" ? all.span.from : `${all.month}-01`;
-  const ids = new Set(row.categoryIds);
-  const mine = entries
-    .filter(
-      (entry) =>
-        entry.currency === "GBP" &&
-        entry.amount < 0 &&
-        entryRole(entry) === "spending" &&
-        !!entry.categoryId &&
-        ids.has(entry.categoryId) &&
-        entry.date >= from &&
-        entry.date <= today,
-    )
+  const mine = spendingIn(entries, row)
+    .filter((entry) => entry.date >= from && entry.date <= today)
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return {
     title:
@@ -748,7 +831,7 @@ export function spentList(
     items: mine.slice(0, limit).map((entry) => ({
       key: entry.key,
       when: dated(entry.date, { weekday: "short", day: "numeric" }),
-      what: entry.merchant || entry.description || "Payment",
+      what: placeName(entry),
       amount: exact(entry.amount),
     })),
     more: Math.max(0, mine.length - limit),

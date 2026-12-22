@@ -5,12 +5,15 @@ import {
   categoryBudgets,
   everydayTotals,
   monthWeeks,
+  potBalance,
   withBudgetBehaviour,
   withBudgetHold,
   withBudgetMove,
   withCarriedIn,
+  withPotCleared,
   withoutBudgetHold,
   withoutBudgetMove,
+  withoutPotCleared,
 } from "./category-budgets";
 import { pence } from "./money";
 import { month } from "./month";
@@ -206,6 +209,55 @@ it("rolls unspent and overspent months into a pot from its first month", () => {
   });
   expect(holidays("2026-10-31").carried).toBe(5000);
   expect(holidays("2027-01-01")).toMatchObject({ carried: 33000, spent: 0 });
+});
+it("resets a pot to nothing, keeps counting from there and can take it back", () => {
+  const spending = [
+    spend("2026-10-03", "flights", 10000),
+    spend("2026-11-20", "flights", 45000),
+    spend("2026-12-05", "flights", 87000),
+    spend("2026-12-19", "flights", 2000),
+  ];
+  const holidays = (rollovers: Pick<BudgetPlan, "liveBudgetRollovers">, today: string) =>
+    categoryBudgets({ plan: { ...plan, ...rollovers }, categories, spending, today }).budgets.find(
+      (row) => row.name === "Holidays",
+    )!;
+  // 10000 carried in + 30000 for December - 87000 spent.
+  const before = holidays(plan, "2026-12-17");
+  expect(potBalance(before)).toBe(-47000);
+  const reset = withPotCleared(plan, before, "2026-12-17");
+  expect(reset.liveBudgetRollovers).toEqual([
+    { ...plan.liveBudgetRollovers![0], cleared: { on: "2026-12-17", amount: 47000 } },
+  ]);
+  const after = holidays(reset, "2026-12-17");
+  expect(after).toMatchObject({ carried: 10000, cleared: { on: "2026-12-17", amount: 47000 } });
+  expect(potBalance(after)).toBe(0);
+  // It has not happened yet on an earlier day, and nothing changes for a pot already at nothing.
+  expect(holidays(reset, "2026-12-16").cleared).toBeNull();
+  expect(withPotCleared(reset, after, "2026-12-18")).toEqual(reset);
+  // Spending after the reset counts as usual, and a second reset the same month adds to the first.
+  const later = holidays(reset, "2026-12-20");
+  expect(potBalance(later)).toBe(-2000);
+  const again = withPotCleared(reset, later, "2026-12-20");
+  expect(again.liveBudgetRollovers[0]!.cleared).toEqual({ on: "2026-12-20", amount: 49000 });
+  // The next month it is part of what was carried in: 10000 + 30000 - 89000 + 49000.
+  const january = holidays(again, "2027-01-05");
+  expect(january).toMatchObject({ carried: 0, cleared: null });
+  expect(potBalance(january)).toBe(30000);
+  // Resetting then folds the old reset into the opening amount.
+  expect(withPotCleared(again, january, "2027-01-05").liveBudgetRollovers).toEqual([
+    {
+      category: "HOLIDAYS",
+      since: "2026-10",
+      opening: 54000,
+      cleared: { on: "2027-01-05", amount: -30000 },
+    },
+  ]);
+  expect(withoutPotCleared(reset, "Holidays")).toEqual({
+    liveBudgetRollovers: plan.liveBudgetRollovers,
+  });
+  expect(withCarriedIn(reset, "Holidays", pence(0), month("2026-12")).liveBudgetRollovers).toEqual([
+    { category: "Holidays", since: "2026-12", opening: 0 },
+  ]);
 });
 it("separates fixed bills, unbudgeted categories and uncategorised spending", () => {
   const result = categoryBudgets({

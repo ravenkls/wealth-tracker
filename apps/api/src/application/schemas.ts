@@ -80,7 +80,17 @@ export const budgetInput = z.object({
     liveBudgetExclusions: z.array(z.string().trim().min(1).max(80)).max(200).default([]),
     liveBudgetRollovers: z
       .array(
-        z.object({ category: z.string().trim().min(1).max(80), since: period, opening: amount }),
+        z.object({
+          category: z.string().trim().min(1).max(80),
+          since: period,
+          opening: amount,
+          cleared: z
+            .object({
+              on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the day as YYYY-MM-DD."),
+              amount,
+            })
+            .optional(),
+        }),
       )
       .max(200)
       .default([]),

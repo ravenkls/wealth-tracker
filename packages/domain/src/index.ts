@@ -64,12 +64,15 @@ export {
   everydayTotals,
   monthWeeks,
   periodShare,
+  potBalance,
   withBudgetBehaviour,
   withBudgetHold,
   withBudgetMove,
   withCarriedIn,
+  withPotCleared,
   withoutBudgetHold,
   withoutBudgetMove,
+  withoutPotCleared,
 } from "./category-budgets";
 export type {
   BudgetBehaviour,

@@ -2,7 +2,7 @@ import { canonicalCategory, categoryRole, type CategoryRole } from "./categories
 import { monthlyBudgets, type LiveBudgetTotals, type TrackingStatus } from "./budget-tracking";
 import { pence, type Pence } from "./money";
 import { month as toMonth, type Month } from "./month";
-import type { BudgetHold, BudgetMove, BudgetPlan } from "./models";
+import type { BudgetHold, BudgetMove, BudgetPlan, BudgetRollover } from "./models";
 
 // What happens to a budget category when the month ends. A fixed bill is checked off rather
 // than paced, and stays out of what is left to spend.
@@ -62,6 +62,9 @@ export interface CategoryBudget {
   // Carried into this month; zero unless the category rolls over.
   carried: Pence;
   since: Month | null;
+  // A pot reset to nothing this month: the day, and what was added to get it there. A reset
+  // from an earlier month is part of `carried`.
+  cleared: { on: string; amount: Pence } | null;
 }
 export interface CategoryBudgets {
   month: Month;
@@ -95,6 +98,12 @@ const nextMonth = (value: Month) => {
       ? `${String(year! + 1).padStart(4, "0")}-01`
       : `${value.slice(0, 4)}-${String(number! + 1).padStart(2, "0")}`,
   );
+};
+// Whether a pot's reset happened this month, in an earlier month it covers, or not at all yet.
+const clearedWhen = (rollover: BudgetRollover, today: string) => {
+  const on = rollover.cleared?.on;
+  if (!on || on > today || on.slice(0, 7) < rollover.since) return null;
+  return on.startsWith(today.slice(0, 7)) ? "now" : "before";
 };
 // Monday-to-Sunday weeks, cut off at the edges of the month.
 export function monthWeeks(value: Month): BudgetWeek[] {
@@ -262,6 +271,7 @@ export function categoryBudgets(input: {
         const months = budgetSpan("month", `${earlier}-01`);
         carried += budget - between(name, months.from, months.to);
       }
+      if (clearedWhen(rollover!, input.today) === "before") carried += rollover!.cleared!.amount;
     }
     return {
       name,
@@ -296,6 +306,10 @@ export function categoryBudgets(input: {
         : [],
       carried: pence(Math.round(carried)),
       since: behaviour === "roll" ? rollover!.since : null,
+      cleared:
+        behaviour === "roll" && clearedWhen(rollover!, input.today) === "now"
+          ? rollover!.cleared!
+          : null,
     };
   });
   return {
@@ -330,6 +344,9 @@ export function budgetPosition(
     left < 0 ? "over" : row.periodSpent > row.allowance * elapsed ? "ahead" : "on-track";
   return { allowance: row.allowance, spent: row.periodSpent, left, elapsed, status };
 }
+// What is in a pot now, which is negative when it is overdrawn.
+export const potBalance = (row: Pick<CategoryBudget, "budget" | "carried" | "spent" | "cleared">) =>
+  pence(row.carried + row.budget - row.spent + (row.cleared?.amount ?? 0));
 // The budgets that reset, as one total for pacing over their period.
 export function everydayTotals(
   budgets: readonly Pick<CategoryBudget, "behaviour" | "allowance" | "periodSpent">[],
@@ -438,5 +455,41 @@ export function withCarriedIn(
         ? { category, since: current, opening: carried }
         : rollover,
     ),
+  };
+}
+// Resets a pot to nothing as of today by writing off what it owes, or what is in it. Its
+// history stays, and a reset from an earlier month becomes part of what the pot opened with.
+export function withPotCleared(
+  plan: Pick<BudgetPlan, "liveBudgetRollovers">,
+  row: Pick<CategoryBudget, "name" | "budget" | "carried" | "spent" | "cleared">,
+  today: string,
+): Required<Pick<BudgetPlan, "liveBudgetRollovers">> {
+  const balance = potBalance(row);
+  return {
+    liveBudgetRollovers: (plan.liveBudgetRollovers ?? []).map((rollover) => {
+      if (balance === 0 || canonicalCategory(rollover.category, [row.name]) !== row.name)
+        return rollover;
+      const { cleared, ...pot } = rollover;
+      const when = clearedWhen(rollover, today);
+      const amount = (when === "now" ? cleared!.amount : 0) - balance;
+      return {
+        ...pot,
+        opening: pence(pot.opening + (when === "before" ? cleared!.amount : 0)),
+        ...(amount !== 0 ? { cleared: { on: today, amount: pence(amount) } } : {}),
+      };
+    }),
+  };
+}
+// Takes this month's reset back, so the pot is what it would have been without it.
+export function withoutPotCleared(
+  plan: Pick<BudgetPlan, "liveBudgetRollovers">,
+  category: string,
+): Required<Pick<BudgetPlan, "liveBudgetRollovers">> {
+  return {
+    liveBudgetRollovers: (plan.liveBudgetRollovers ?? []).map((rollover) => {
+      if (canonicalCategory(rollover.category, [category]) !== category) return rollover;
+      const { cleared: _, ...pot } = rollover;
+      return pot;
+    }),
   };
 }

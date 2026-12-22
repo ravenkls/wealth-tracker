@@ -132,6 +132,8 @@ Live budget no longer shows one figure for the month. Every budget category is a
 
 Overview's "Left to spend" now paces the resetting categories only, so spending in a category with no budget, uncategorised spending, pots and fixed bills no longer count against it.
 
+A pot's detail offers "Reset pot to £0", which writes off what it is overdrawn by (or clears out what is in it) and can be undone for the rest of the month. Every envelope's detail also lists where its money usually goes: the places it was spent at most often over the past year, with how many times and a typical amount, so an envelope with nothing spent yet still says what it is for. The net worth chart on Overview has its value labels on the right.
+
 Verified with `pnpm check` and browser screenshots against mocked API responses at desktop and phone widths in both themes, including changing a category to roll over and setting its carried-in amount. Not checked against a live account or DynamoDB. A pot whose rollover started more than 24 months ago is only totalled over the loaded range, and the page says so.
 
 ## Budget opens on the live budget

@@ -37,11 +37,14 @@ export interface ForecastAssumptions {
   annualVolatility: number;
 }
 // A budget category whose unspent money carries forward. `opening` is what it carried into
-// `since`, the first month whose budget and spending count towards the pot.
+// `since`, the first month whose budget and spending count towards the pot. `cleared` is the
+// last time the pot was reset to nothing: the day (YYYY-MM-DD) and what was added to get it
+// there, which is positive for an overspend written off and stays in the pot from then on.
 export interface BudgetRollover {
   category: string;
   since: Month;
   opening: Pence;
+  cleared?: { on: string; amount: Pence } | undefined;
 }
 // Money moved from one resetting budget category to another for a single period: a week,
 // named by its Monday (YYYY-MM-DD), or a month (YYYY-MM). It is gone when the period ends.

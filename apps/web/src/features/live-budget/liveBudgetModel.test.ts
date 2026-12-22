@@ -3,6 +3,7 @@ import {
   categoryBudgets,
   month,
   pence,
+  withPotCleared,
   type BudgetHold,
   type BudgetMove,
   type BudgetPeriod,
@@ -25,10 +26,12 @@ import {
   nowView,
   periodSteps,
   periodWords,
+  potReset,
   spanBounds,
   spentList,
   summary,
   tickingParts,
+  usualPlaces,
 } from "./liveBudgetModel";
 
 const line = (category: string, amount: number) => ({
@@ -339,18 +342,83 @@ it("moves money into an envelope that is over, sized on a slider", () => {
     { name: "Fun", lines: [{ label: "December", before: "£34.50 left", after: "£54.50 left" }] },
   ]);
 });
+const entry = (date: string, categoryId: string, amount: number, merchant: string) =>
+  ({
+    key: `${date}-${merchant}`,
+    date,
+    amount,
+    currency: "GBP",
+    categoryId,
+    countsAs: "spending",
+    merchant,
+    description: "",
+  }) as LedgerEntry;
+it("offers to reset a pot to nothing and shows a reset that can be undone", () => {
+  const owing = { category: "Holidays", since: month("2026-11"), opening: pence(-200000) };
+  const overdrawn = build("month", { liveBudgetRollovers: [owing] });
+  // -£2,000 opening + £300 for November + £300 for December - £186.40 spent.
+  expect(potReset(overdrawn, row(overdrawn, "Holidays"))).toEqual({
+    offer: {
+      title: "Reset pot to £0",
+      reason: "Writes off the £1,586.40 it is overdrawn. It still gets £300 on 1 January.",
+    },
+    done: null,
+  });
+  expect(potReset(monthly, row(monthly, "Holidays")).offer?.reason).toBe(
+    "Clears out the £953.60 in it. It still gets £300 on 1 January.",
+  );
+  expect(potReset(monthly, row(monthly, "Food"))).toEqual({ offer: null, done: null });
+  const reset = build(
+    "month",
+    withPotCleared({ liveBudgetRollovers: [owing] }, row(overdrawn, "Holidays"), "2026-12-17"),
+  );
+  expect(potReset(reset, row(reset, "Holidays"))).toEqual({
+    offer: null,
+    done: "Reset to £0 on 17 December: £1,586.40 of overspending written off.",
+  });
+  const pot = envelopeView(reset, row(reset, "Holidays"));
+  expect(pot).toMatchObject({
+    amount: "£0.00",
+    suffix: "in the pot",
+    over: false,
+    level: 0,
+    caption:
+      "£300 a month. £1,700 overspent before December, £186 spent in December. Reset to £0 on 17 December.",
+  });
+  expect(pot.terms.map((term) => [term.label, term.value])).toEqual([
+    ["Carried in from November", "− £1,700.00"],
+    ["December’s budget", "+ £300.00"],
+    ["Spent in December", "− £186.40"],
+    ["Written off on 17 December", "+ £1,586.40"],
+    ["In the pot now", "£0.00"],
+  ]);
+});
+it("says where an envelope’s money usually goes, most often first", () => {
+  const entries = [
+    entry("2026-06-03", "food", -3100, "ALDI"),
+    entry("2026-09-12", "food", -2900, "Aldi"),
+    entry("2026-11-28", "food", -4000, "Aldi"),
+    entry("2026-10-02", "food", -700, "Co-op"),
+    entry("2026-11-02", "food", -900, "Co-op"),
+    entry("2026-08-20", "food", -15000, "Costco"),
+    entry("2026-08-21", "food", -450, "Bakery"),
+    entry("2026-08-22", "food", 450, "Refund"),
+    entry("2025-11-30", "food", -5000, "Too long ago"),
+    entry("2026-12-18", "food", -999, "Tomorrow"),
+    entry("2026-11-05", "fun", -1750, "Cinema"),
+  ];
+  expect(usualPlaces(entries, monthly, row(monthly, "Food"), "2026-12-17", 3)).toEqual({
+    title: "Usually goes on",
+    items: [
+      { key: "aldi", what: "Aldi", detail: "3 times, about £31 each" },
+      { key: "co-op", what: "Co-op", detail: "2 times, about £8 each" },
+      { key: "costco", what: "Costco", detail: "once, £150.00" },
+    ],
+    more: 1,
+  });
+  expect(usualPlaces(entries, monthly, row(monthly, "Holidays"), "2026-12-17").items).toEqual([]);
+});
 it("lists what came out of an envelope in its period, newest first", () => {
-  const entry = (date: string, categoryId: string, amount: number, merchant: string) =>
-    ({
-      key: `${date}-${merchant}`,
-      date,
-      amount,
-      currency: "GBP",
-      categoryId,
-      countsAs: "spending",
-      merchant,
-      description: "",
-    }) as LedgerEntry;
   const entries = [
     entry("2026-12-09", "food", -9000, "Tesco"),
     entry("2026-12-15", "food", -1800, "Lidl"),

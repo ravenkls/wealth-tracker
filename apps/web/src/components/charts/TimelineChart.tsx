@@ -36,6 +36,7 @@ export function TimelineChart({
   empty = "No recorded values in this range.",
   height = 280,
   zoom = false,
+  axis = "left",
 }: {
   readonly points: TimePoint[];
   readonly currency?: string;
@@ -48,6 +49,8 @@ export function TimelineChart({
   readonly height?: number;
   // Fit the axis to the values instead of starting it at zero, for a total that only drifts.
   readonly zoom?: boolean;
+  // The side the value axis and its labels sit on.
+  readonly axis?: "left" | "right";
 }) {
   const fillId = useId();
   if (!points.some((point) => series.some((item) => typeof point[item.key] === "number")))
@@ -59,7 +62,7 @@ export function TimelineChart({
           <ComposedChart
             data={points}
             stackOffset="sign"
-            margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
+            margin={{ top: 12, bottom: 4, left: 8, right: 8, [axis]: 0 }}
             accessibilityLayer
           >
             <defs>
@@ -83,6 +86,7 @@ export function TimelineChart({
               interval="preserveStartEnd"
             />
             <YAxis
+              orientation={axis}
               tick={axisTick}
               tickFormatter={(value) =>
                 percent ? value + "%" : compactCurrencyMoney(Number(value), currency)

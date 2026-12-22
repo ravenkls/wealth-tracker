@@ -304,6 +304,7 @@ export function LiveOverview({
                 <TimelineChart
                   height={250}
                   zoom
+                  axis="right"
                   showLegend={false}
                   points={filterNetWorthPoints(
                     historyPoints(data.snapshots, range, data.currentMonth),

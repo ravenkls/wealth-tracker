@@ -26,6 +26,7 @@ import { useNow } from "../../lib/useNow";
 import type { LedgerEntry } from "../analysis/ledgerModel";
 import {
   behaviourLabels,
+  earlierList,
   envelopeView,
   historyView,
   holdsFor,
@@ -208,6 +209,7 @@ export function BudgetDetail({
   const held = holdsFor(plan, all, row);
   const moved = movesFor(plan, all, row);
   const spent = spentList(entries, all, row, today);
+  const earlier = earlierList(entries, all, row);
   const usual = usualPlaces(entries, all, row, today);
   const reset = potReset(all, row);
   const history = historyView(all, row);
@@ -246,6 +248,11 @@ export function BudgetDetail({
           {view.caption}
           {everyday && !view.over && ` ${nowView(all, row, now).status}.`}
         </Typography>
+        {usual && (
+          <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 13, textWrap: "pretty" }}>
+            {usual}
+          </Typography>
+        )}
       </Box>
 
       {month && (
@@ -417,13 +424,13 @@ export function BudgetDetail({
             </Box>
           )}
 
-          {usual.items.length > 0 && (
+          {earlier && (
             <Box>
               <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, pb: 0.75 }}>
-                <Typography sx={heading}>{usual.title}</Typography>
-                <Typography sx={heading}>Past year</Typography>
+                <Typography sx={heading}>{earlier.title}</Typography>
+                <Typography sx={heading}>{earlier.total}</Typography>
               </Box>
-              {usual.items.map((item) => (
+              {earlier.items.map((item) => (
                 <Box
                   key={item.key}
                   sx={{
@@ -436,16 +443,17 @@ export function BudgetDetail({
                   }}
                 >
                   <Typography noWrap sx={{ minWidth: 0 }}>
+                    <Box component="span" sx={{ color: "text.secondary", mr: 1.25 }}>
+                      {item.when}
+                    </Box>
                     {item.what}
                   </Typography>
-                  <Typography color="text.secondary" sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
-                    {item.detail}
-                  </Typography>
+                  <Typography sx={{ whiteSpace: "nowrap" }}>{item.amount}</Typography>
                 </Box>
               ))}
-              {usual.more > 0 && (
+              {earlier.more > 0 && (
                 <Typography color="text.secondary" sx={{ ...line, py: 1.1 }}>
-                  and {usual.more} other {usual.more === 1 ? "place" : "places"}
+                  and {earlier.more} earlier
                 </Typography>
               )}
             </Box>

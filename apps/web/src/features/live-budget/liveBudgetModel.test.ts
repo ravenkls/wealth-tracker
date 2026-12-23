@@ -12,6 +12,7 @@ import {
 import type { LedgerEntry } from "../analysis/ledgerModel";
 import {
   countdown,
+  earlierList,
   envelopeView,
   freeNow,
   historyView,
@@ -407,16 +408,13 @@ it("says where an envelope’s money usually goes, most often first", () => {
     entry("2026-12-18", "food", -999, "Tomorrow"),
     entry("2026-11-05", "fun", -1750, "Cinema"),
   ];
-  expect(usualPlaces(entries, monthly, row(monthly, "Food"), "2026-12-17", 3)).toEqual({
-    title: "Usually goes on",
-    items: [
-      { key: "aldi", what: "Aldi", detail: "3 times, about £31 each" },
-      { key: "co-op", what: "Co-op", detail: "2 times, about £8 each" },
-      { key: "costco", what: "Costco", detail: "once, £150.00" },
-    ],
-    more: 1,
-  });
-  expect(usualPlaces(entries, monthly, row(monthly, "Holidays"), "2026-12-17").items).toEqual([]);
+  expect(usualPlaces(entries, monthly, row(monthly, "Food"), "2026-12-17")).toBe(
+    "Usually goes on Aldi, Co-op and Costco.",
+  );
+  expect(usualPlaces(entries, monthly, row(monthly, "Food"), "2026-12-17", 1)).toBe(
+    "Usually goes on Aldi.",
+  );
+  expect(usualPlaces(entries, monthly, row(monthly, "Holidays"), "2026-12-17")).toBeNull();
 });
 it("lists what came out of an envelope in its period, newest first", () => {
   const entries = [
@@ -439,6 +437,30 @@ it("lists what came out of an envelope in its period, newest first", () => {
     title: "Spent in December",
     more: 1,
   });
+  // In weekly mode the rest of the month is listed apart from the week: 14 December is a Monday.
+  const before = [
+    entry("2026-11-30", "food", -700, "November"),
+    entry("2026-12-02", "food", -4500, "Aldi"),
+    entry("2026-12-13", "food", -2000, "Costco"),
+    entry("2026-12-13", "fun", -600, "Arcade"),
+  ];
+  expect(earlierList([...entries, ...before], weekly, row(weekly, "Food"))).toEqual({
+    title: "Earlier in December",
+    total: "£155.00",
+    items: [
+      { key: "2026-12-13-Costco", when: "Sun 13", what: "Costco", amount: "£20.00" },
+      { key: "2026-12-09-Tesco", when: "Wed 9", what: "Tesco", amount: "£90.00" },
+      { key: "2026-12-02-Aldi", when: "Wed 2", what: "Aldi", amount: "£45.00" },
+    ],
+    more: 0,
+  });
+  expect(earlierList([...entries, ...before], weekly, row(weekly, "Food"), 1)).toMatchObject({
+    total: "£155.00",
+    more: 2,
+  });
+  expect(earlierList([...entries, ...before], monthly, row(monthly, "Food"))).toBeNull();
+  expect(earlierList(entries.slice(1), weekly, row(weekly, "Food"))).toBeNull();
+  expect(earlierList([...entries, ...before], weekly, row(weekly, "Holidays"))).toBeNull();
 });
 it("loads the shared window unless a pot started before it", () => {
   expect(ledgerRange("2026-12-17", plan)).toEqual({ from: "2025-12-01", to: "2026-12-31" });

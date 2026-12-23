@@ -19,7 +19,6 @@ import {
   entryRole,
   fetchRange,
   HISTORY,
-  median,
   merchantKey,
   shiftMonth,
   type LedgerEntry,
@@ -773,44 +772,47 @@ const spendingIn = (entries: readonly LedgerEntry[], row: CategoryBudget) => {
   );
 };
 const placeName = (entry: LedgerEntry) => entry.merchant || entry.description || "Payment";
-// Where an envelope's money has gone over the past year, most often first, so the envelope
-// says what it is for even in a period with nothing spent.
+// Where an envelope's money has gone most often over the past year, as one line, so the
+// envelope says what it is for even in a period with nothing spent.
 export function usualPlaces(
   entries: readonly LedgerEntry[],
   all: CategoryBudgets,
   row: CategoryBudget,
   today: string,
-  limit = 5,
+  limit = 3,
 ) {
   const from = `${shiftMonth(all.month, -HISTORY)}-01`;
-  const places = new Map<string, { name: string; last: string; amounts: number[] }>();
+  const places = new Map<string, { name: string; last: string; count: number; total: number }>();
   for (const entry of spendingIn(entries, row)) {
     if (entry.date < from || entry.date > today) continue;
     const name = placeName(entry);
     const key = merchantKey(name);
-    const place = places.get(key) ?? { name, last: entry.date, amounts: [] };
+    const place = places.get(key) ?? { name, last: entry.date, count: 0, total: 0 };
     places.set(key, place);
-    place.amounts.push(-entry.amount);
+    place.count++;
+    place.total -= entry.amount;
     // The newest spelling of a name is the one shown.
     if (entry.date >= place.last) Object.assign(place, { name, last: entry.date });
   }
-  const total = (amounts: readonly number[]) => amounts.reduce((sum, amount) => sum + amount, 0);
-  const ranked = [...places.entries()].sort(
-    ([, a], [, b]) => b.amounts.length - a.amounts.length || total(b.amounts) - total(a.amounts),
-  );
-  return {
-    title: "Usually goes on",
-    items: ranked.slice(0, limit).map(([key, place]) => ({
-      key,
-      what: place.name,
-      detail:
-        place.amounts.length === 1
-          ? `once, ${exact(place.amounts[0]!)}`
-          : `${place.amounts.length} times, about ${pounds(Math.round(median(place.amounts)))} each`,
-    })),
-    more: Math.max(0, ranked.length - limit),
-  };
+  const names = [...places.values()]
+    .sort((a, b) => b.count - a.count || b.total - a.total)
+    .slice(0, limit)
+    .map((place) => place.name);
+  return names.length
+    ? `Usually goes on ${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names)}.`
+    : null;
 }
+const newestFirst = (a: LedgerEntry, b: LedgerEntry) =>
+  a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+const listed = (mine: readonly LedgerEntry[], limit: number) => ({
+  items: mine.slice(0, limit).map((entry) => ({
+    key: entry.key,
+    when: dated(entry.date, { weekday: "short", day: "numeric" }),
+    what: placeName(entry),
+    amount: exact(entry.amount),
+  })),
+  more: Math.max(0, mine.length - limit),
+});
 // What was spent from an envelope in its period, newest first.
 export function spentList(
   entries: readonly LedgerEntry[],
@@ -822,19 +824,32 @@ export function spentList(
   const from = row.behaviour === "reset" ? all.span.from : `${all.month}-01`;
   const mine = spendingIn(entries, row)
     .filter((entry) => entry.date >= from && entry.date <= today)
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    .sort(newestFirst);
   return {
     title:
       row.behaviour === "reset" && all.period === "week"
         ? "Spent this week"
         : `Spent in ${monthName(all.month)}`,
-    items: mine.slice(0, limit).map((entry) => ({
-      key: entry.key,
-      when: dated(entry.date, { weekday: "short", day: "numeric" }),
-      what: placeName(entry),
-      amount: exact(entry.amount),
-    })),
-    more: Math.max(0, mine.length - limit),
+    ...listed(mine, limit),
+  };
+}
+// In weekly mode: what a weekly envelope spent this month before this week began, newest first.
+// It is what the month's figure counts beyond the week on show. Nothing to list otherwise.
+export function earlierList(
+  entries: readonly LedgerEntry[],
+  all: CategoryBudgets,
+  row: CategoryBudget,
+  limit = 8,
+) {
+  if (all.period !== "week" || row.behaviour !== "reset") return null;
+  const mine = spendingIn(entries, row)
+    .filter((entry) => entry.date >= `${all.month}-01` && entry.date < all.span.from)
+    .sort(newestFirst);
+  if (!mine.length) return null;
+  return {
+    title: `Earlier in ${monthName(all.month)}`,
+    total: exact(mine.reduce((sum, entry) => sum + entry.amount, 0)),
+    ...listed(mine, limit),
   };
 }
 // Whether each earlier week or month stayed inside its budget.

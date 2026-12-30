@@ -2607,6 +2607,37 @@ it("stores a transaction once when Monzo and Endute both report it", async () =>
   ).toBe("-15.00");
 });
 
+it("serves the ledger several stored pages at a time, newest first and each entry once", async () => {
+  const f = await analysisFixture();
+  const day = (index: number) => `2026-09-${String(1 + (index % 28)).padStart(2, "0")}`;
+  f.transactionProvider.transactions.mockResolvedValue({
+    results: Array.from({ length: 2100 }, (_, i) => enduteTransaction(i + 1, day(i))),
+    next: null,
+  });
+  await f.transactions.sync(f.owner);
+  const { CategorisationService } = await import("../application/categorisation");
+  const service = new CategorisationService(
+    store,
+    {
+      submit: async () => "",
+      get: async () => ({ name: "", done: false, failed: false, results: new Map() }),
+      find: async () => null,
+    },
+    false,
+  );
+  const range = { from: "2026-09-01", to: "2026-09-30" };
+  const first = await service.ledger(f.owner, range);
+  expect(first.entries).toHaveLength(2000);
+  const second = await service.ledger(f.owner, range, first.nextCursor!);
+  expect(second.entries).toHaveLength(100);
+  expect(second.nextCursor).toBeNull();
+  const entries = [...first.entries, ...second.entries];
+  expect(new Set(entries.map((entry) => entry.key)).size).toBe(2100);
+  expect(entries.map((entry) => entry.date)).toEqual(
+    entries.map((entry) => entry.date).sort((a, b) => b.localeCompare(a)),
+  );
+}, 60000);
+
 it("keeps an owner with only an investment connection on the schedule and reads it there", async () => {
   const { ConnectionService } = await import("../application/connection-service");
   const { EnduteTransactionsService } = await import("../application/endute-transactions");

@@ -40,6 +40,8 @@ export const categoriesInput = z
     if (input.recategorise && !input.categories.length)
       ctx.addIssue({ code: "custom", message: "Add a category before recategorising." });
   });
+// The ledger's entries are small, so one response carries several stored pages of 500.
+const ledgerPages = 4;
 export class CategorisationService {
   constructor(
     private readonly store: WealthStore,
@@ -131,56 +133,68 @@ export class CategorisationService {
       config,
     );
   }
-  async list(owner: string, cursor?: string, range?: TransactionRange, limit = 50) {
-    await this.requireConnection(owner);
-    const page = await this.store.transactions.list(owner, cursor, limit, range);
-    const ids = page.rows.map((row) => `${row.accountId}#${row.id}`);
-    const [config, classifications, identities, rules] = await Promise.all([
+  /** What every row of a request is read against: the categories and the rules. */
+  private async reference(owner: string) {
+    const [config, rules] = await Promise.all([
       this.store.categorisation.config(owner),
-      this.store.categorisation.classifications(owner, ids),
-      this.store.transactions.identities(owner, ids),
       this.store.rules.list(owner),
     ]);
-    const match = ruleMatcher(rules.map((record) => record.data));
-    return {
-      ...page,
-      rows: page.rows.map((row) => {
-        const result = classifications.get(`${row.accountId}#${row.id}`);
-        const identity = identities.get(`${row.accountId}#${row.id}`);
-        const rule = match(row);
-        // Precedence: a manual choice on the transaction, then a rule, then Gemini.
-        const ruledId =
-          result?.source !== "manual" && rule?.action.type === "category"
-            ? rule.action.categoryId
-            : null;
-        const ruled = config.categories.find((c) => c.id === ruledId);
-        const category = ruled ?? config.categories.find((c) => c.id === result?.categoryId);
-        return {
-          ...row,
-          merchant: merchantName(row),
-          excluded: identity?.excluded ?? rule?.action.type === "exclude",
-          customCategory: category?.name ?? null,
-          countsAs: category ? categoryRole(category) : ("spending" as const),
-          classification: result
-            ? { ...result, categoryId: category?.id ?? null }
-            : ruled
-              ? { categoryId: ruled.id, version: 0 }
-              : null,
-          rule: rule ? ruleId(rule) : null,
-          categorisationStatus: ruled
-            ? "rule"
-            : result?.failed
-              ? "failed"
-              : !result
-                ? "pending"
-                : result.source === "manual"
-                  ? "manual"
-                  : result.generation !== config.generation || result.digest !== identity?.digest
-                    ? "pending"
-                    : "complete",
-        };
-      }),
-    };
+    return { config, match: ruleMatcher(rules.map((record) => record.data)) };
+  }
+  private async categorised(
+    owner: string,
+    rows: StoredEnduteTransaction[],
+    { config, match }: Awaited<ReturnType<CategorisationService["reference"]>>,
+  ) {
+    const ids = rows.map((row) => `${row.accountId}#${row.id}`);
+    const [classifications, identities] = await Promise.all([
+      this.store.categorisation.classifications(owner, ids),
+      this.store.transactions.identities(owner, ids),
+    ]);
+    return rows.map((row) => {
+      const result = classifications.get(`${row.accountId}#${row.id}`);
+      const identity = identities.get(`${row.accountId}#${row.id}`);
+      const rule = match(row);
+      // Precedence: a manual choice on the transaction, then a rule, then Gemini.
+      const ruledId =
+        result?.source !== "manual" && rule?.action.type === "category"
+          ? rule.action.categoryId
+          : null;
+      const ruled = config.categories.find((c) => c.id === ruledId);
+      const category = ruled ?? config.categories.find((c) => c.id === result?.categoryId);
+      return {
+        ...row,
+        merchant: merchantName(row),
+        excluded: identity?.excluded ?? rule?.action.type === "exclude",
+        customCategory: category?.name ?? null,
+        countsAs: category ? categoryRole(category) : ("spending" as const),
+        classification: result
+          ? { ...result, categoryId: category?.id ?? null }
+          : ruled
+            ? { categoryId: ruled.id, version: 0 }
+            : null,
+        rule: rule ? ruleId(rule) : null,
+        categorisationStatus: ruled
+          ? "rule"
+          : result?.failed
+            ? "failed"
+            : !result
+              ? "pending"
+              : result.source === "manual"
+                ? "manual"
+                : result.generation !== config.generation || result.digest !== identity?.digest
+                  ? "pending"
+                  : "complete",
+      };
+    });
+  }
+  async list(owner: string, cursor?: string, range?: TransactionRange, limit = 50) {
+    await this.requireConnection(owner);
+    const [page, reference] = await Promise.all([
+      this.store.transactions.list(owner, cursor, limit, range),
+      this.reference(owner),
+    ]);
+    return { ...page, rows: await this.categorised(owner, page.rows, reference) };
   }
   async rules(owner: string) {
     await this.requireConnection(owner);
@@ -215,9 +229,27 @@ export class CategorisationService {
     await this.requireConnection(owner);
     await this.store.rules.remove(owner, id, expectedVersion);
   }
+  /**
+   * Up to four stored pages a request. A page can only be asked for once the one before it has
+   * been read, so each is categorised while the next is on its way.
+   */
   async ledger(owner: string, range: TransactionRange, cursor?: string) {
-    const page = await this.list(owner, cursor, range, 500);
-    return { entries: ledgerEntries(page.rows), nextCursor: page.nextCursor };
+    await this.requireConnection(owner);
+    const reference = this.reference(owner);
+    const pages: Promise<Awaited<ReturnType<CategorisationService["categorised"]>>>[] = [];
+    let next = cursor ?? null;
+    try {
+      for (let read = 0; read < ledgerPages; read++) {
+        const page = await this.store.transactions.list(owner, next ?? undefined, 500, range);
+        pages.push(reference.then((shared) => this.categorised(owner, page.rows, shared)));
+        next = page.nextCursor;
+        if (!next) break;
+      }
+      return { entries: ledgerEntries((await Promise.all(pages)).flat()), nextCursor: next };
+    } finally {
+      // Whatever failed first is the error; nothing is left to fail unheard after it.
+      await Promise.allSettled([reference, ...pages]);
+    }
   }
   async work(owner: string) {
     if (((await this.store.categorisation.workState(owner))?.retryAfter ?? 0) > Date.now()) return;

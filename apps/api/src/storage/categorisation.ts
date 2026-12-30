@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PurchaseCategory } from "../integrations/gemini";
 import { ConflictError, hasErrorName } from "./errors";
-import { committed, getAll } from "./electro";
+import { batches, committed, getAll } from "./electro";
 import type { WealthService } from "./records";
 
 export interface CategoryConfig {
@@ -132,7 +132,7 @@ export class CategorisationStore {
   }
   async classifications(owner: string, ids: string[]) {
     const items = await getAll(
-      (keys) => this.e.categoryResult.get(keys).go({ consistent: true }),
+      (keys) => this.e.categoryResult.get(keys).go({ consistent: true, concurrent: batches }),
       [...new Set(ids)].map((id) => ({ owner, id })),
       "Custom categories could not be read.",
     );

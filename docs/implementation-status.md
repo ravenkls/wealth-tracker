@@ -168,3 +168,11 @@ An owner with only a Trading 212 connection is registered for the schedule too, 
 A scheduled read changes a connection's version, so saving a selection or disconnecting from a dialog left open across one reports a conflict and reloads, as any other concurrent change does. Recording a snapshot in the second or two a scheduled read holds a connection is asked to retry.
 
 Verified with `pnpm check` and the DynamoDB integration tests. Not checked against live Monzo, Endute or Trading 212 accounts, and the in-app reload was not exercised in a browser.
+
+## Ledger loading and the Accounts summary
+
+Committed spending is worked out in the browser from about 13 months of transactions, so it can only appear once the whole ledger has arrived. The ledger used to come 500 entries a request, one request after another, and each request categorised its rows with ten keyed batch reads sent in turn. `analysis.ledger` now reads up to four stored pages a request (2,000 entries), categorises each page while the next is being read, and sends each page's batch reads together (`batches` in `storage/electro.ts`). The cursor and the entries are unchanged, so the web app needed no change to read it.
+
+On Accounts the summary above the accounts (the headline, the sum beside it and the bar) is a placeholder until committed spending is known, instead of showing figures that then change. The accounts underneath show straight away, since nothing in them depends on it.
+
+Verified with `pnpm check`, the DynamoDB integration tests (2,100 rows: 2,000 then 100, each once, newest first) and in a browser against a seeded local app, where 2,472 transactions arrived in two requests. The time saved was not measured against the deployed API.

@@ -1,3 +1,5 @@
+// A batch read is sent a hundred keys at a time. A page of 500 rows is five of them, sent together.
+export const batches = 5;
 // Batch reads return throttled keys as unprocessed; retry those with backoff.
 export async function getAll<K, T>(
   read: (keys: K[]) => Promise<{ data: T[]; unprocessed: K[] }>,

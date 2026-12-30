@@ -4,7 +4,7 @@ import { createConversions } from "electrodb";
 import type { EnduteTransaction } from "../integrations/endute";
 import { InputError } from "../application/snapshot-service";
 import { ConflictError, hasErrorName } from "./errors";
-import { committed, getAll } from "./electro";
+import { batches, committed, getAll } from "./electro";
 import type { WealthService } from "./records";
 
 export interface TransactionRange {
@@ -284,7 +284,7 @@ export class EnduteTransactionStore {
   }
   async identities(owner: string, ids: string[]) {
     const items = await getAll(
-      (keys) => this.e.enduteTransactionId.get(keys).go({ consistent: true }),
+      (keys) => this.e.enduteTransactionId.get(keys).go({ consistent: true, concurrent: batches }),
       [...new Set(ids)].map((id) => ({ owner, id })),
       "Transaction identities could not be read.",
     );

@@ -77,7 +77,9 @@ export class EnduteTransactionsService {
       sources = await this.sources(owner);
     } catch (error) {
       if (background && error instanceof InputError) {
-        await this.store.transactions.unregister(owner);
+        // An investment connection alone keeps the owner on the schedule, for its valuation.
+        if (!(await this.store.connections.list(owner)).some((record) => !record.data.disconnected))
+          await this.store.transactions.unregister(owner);
         return null;
       }
       throw error;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { BankConnection, ManualAccount } from "@wealth/domain";
 import type { CredentialCipher } from "../auth/encryption";
 import { EnduteError, type EnduteProvider, type EnduteValuation } from "../integrations/endute";
@@ -12,6 +13,9 @@ import {
   syncedAccount,
   syncedName,
 } from "./monzo-service";
+
+// Stored records drop undefined fields, so compare the two the way they are stored.
+const stored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 export class EnduteService {
   constructor(
@@ -77,11 +81,34 @@ export class EnduteService {
     return record.data;
   }
 
+  private async apiKey(userId: string, bank: BankConnection) {
+    const credentials = JSON.parse(
+      await this.cipher.decrypt(bank.encryptedCredentials!, this.context(userId)),
+    ) as { apiKey: string };
+    return credentials.apiKey;
+  }
+  /** What a failed read leaves on the connection. */
+  private failure(bank: BankConnection, error: unknown) {
+    return {
+      status:
+        error instanceof EnduteError && error.code === "invalid_api_key"
+          ? ("reconnect" as const)
+          : bank.status,
+      retryAt:
+        error instanceof EnduteError && error.retryAfterSeconds
+          ? new Date(this.now().getTime() + error.retryAfterSeconds * 1000).toISOString()
+          : null,
+      error:
+        error instanceof EnduteError ? error.message : "Endute refresh could not be saved. Retry.",
+    };
+  }
+
   private async saveValue(
     userId: string,
     bank: BankConnection,
     value: EnduteValuation,
     expectedVersion: number,
+    onlyIfChanged = false,
   ) {
     const accounts = (await this.store.accounts.list(userId)).filter(
       (record) => !record.data.archived && record.data.automation?.connectionId === bank.id,
@@ -113,12 +140,17 @@ export class EnduteService {
       retryAt: null,
       error: warnings.join(" ") || null,
     };
-    await this.store.saveBankAccounts(
-      userId,
-      updated,
-      expectedVersion,
-      changedAccounts(accounts, updates),
-    );
+    const changed = changedAccounts(accounts, updates);
+    if (
+      onlyIfChanged &&
+      !changed.length &&
+      bank.status === updated.status &&
+      bank.error === updated.error &&
+      !bank.retryAt &&
+      isDeepStrictEqual(stored(bank.valuation), stored(updated.valuation))
+    )
+      return publicBankConnection(bank);
+    await this.store.saveBankAccounts(userId, updated, expectedVersion, changed);
     return publicBankConnection(updated);
   }
 
@@ -135,38 +167,42 @@ export class EnduteService {
     };
     await this.store.banks.save(userId, id, leased, bank.version);
     try {
-      const credentials = JSON.parse(
-        await this.cipher.decrypt(bank.encryptedCredentials!, this.context(userId)),
-      ) as { apiKey: string };
       return await this.saveValue(
         userId,
         leased,
-        await this.provider.value(credentials.apiKey),
+        await this.provider.value(await this.apiKey(userId, bank)),
         leased.version,
       );
     } catch (error) {
       await this.store.banks.save(
         userId,
         id,
-        {
-          ...leased,
-          version: leased.version + 1,
-          leaseUntil: 0,
-          status:
-            error instanceof EnduteError && error.code === "invalid_api_key"
-              ? "reconnect"
-              : bank.status,
-          retryAt:
-            error instanceof EnduteError && error.retryAfterSeconds
-              ? new Date(this.now().getTime() + error.retryAfterSeconds * 1000).toISOString()
-              : null,
-          error:
-            error instanceof EnduteError
-              ? error.message
-              : "Endute refresh could not be saved. Retry.",
-        },
+        { ...leased, version: leased.version + 1, leaseUntil: 0, ...this.failure(bank, error) },
         leased.version,
       );
+      throw error;
+    }
+  }
+  /**
+   * The scheduled read. It takes no lease and saves only what changed, so a balance that has
+   * not moved leaves the connection's version alone under an open dialog. A change made
+   * meanwhile wins: the save is refused and the next run reads again.
+   */
+  async poll(userId: string, id: string) {
+    const bank = await this.connection(userId, id);
+    try {
+      const value = await this.provider.value(await this.apiKey(userId, bank));
+      return await this.saveValue(userId, bank, value, bank.version, true);
+    } catch (error) {
+      if (error instanceof ConflictError) return null;
+      const failure = this.failure(bank, error);
+      // A failure that repeats is already on the connection; a wait is always new.
+      if (failure.retryAt || failure.status !== bank.status || failure.error !== bank.error)
+        await this.store.banks
+          .save(userId, id, { ...bank, version: bank.version + 1, ...failure }, bank.version)
+          .catch((conflict: unknown) => {
+            if (!(conflict instanceof ConflictError)) throw conflict;
+          });
       throw error;
     }
   }

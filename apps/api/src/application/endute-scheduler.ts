@@ -21,6 +21,7 @@ export async function runEnduteSchedule(
   categorise?: (owner: string) => Promise<void>,
   categoryJobs?: (after?: string) => Promise<{ owners: string[]; next?: string | undefined }>,
   insights?: (owner: string) => Promise<void>,
+  balances?: (owner: string) => Promise<void>,
 ) {
   const input = eventSchema.parse(event);
   if (input.kind === "insights") {
@@ -32,6 +33,8 @@ export async function runEnduteSchedule(
     return;
   }
   if (input.kind === "sync") {
+    // Balances first, so the import sees the accounts Monzo has now. They never hold it up.
+    await balances?.(input.owner).catch(() => {});
     await service.sync(input.owner, true);
     return;
   }

@@ -12,6 +12,8 @@ import type { WealthStore } from "../storage/records";
 import { ConflictError, hasErrorName } from "../storage/errors";
 import { InputError } from "./snapshot-service";
 
+// Without a Retry-After, the schedule leaves a rate-limited Monzo alone this long.
+const rateLimitBackoff = 15 * 60000;
 interface Credentials extends MonzoClientCredentials {
   tokens: MonzoTokens;
 }
@@ -307,6 +309,7 @@ export class MonzoService {
         valuation,
         status: "ready" as const,
         leaseUntil: 0,
+        retryAt: null,
         error: unsynced
           ? `${unsynced} Monzo ${unsynced === 1 ? "account or pot is" : "accounts or pots are"} no longer available and now unsynced. Enter their balances manually until they return.`
           : null,
@@ -329,6 +332,15 @@ export class MonzoService {
           error instanceof MonzoError || error instanceof InputError
             ? error.message
             : "Monzo refresh could not be saved. Retry.",
+        // Only the schedule waits for this; a refresh asked for by hand is still tried.
+        ...(error instanceof MonzoError && error.kind === "rate-limit"
+          ? {
+              retryAt: new Date(
+                this.now().getTime() +
+                  (error.retryAfterSeconds ? error.retryAfterSeconds * 1000 : rateLimitBackoff),
+              ).toISOString(),
+            }
+          : {}),
       });
       throw error;
     }

@@ -6,6 +6,7 @@ import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { runEnduteSchedule } from "../application/endute-scheduler";
 import { EnduteTransactionsService } from "../application/endute-transactions";
 import { EnduteService } from "../application/endute-service";
+import { ScheduledBalances } from "../application/balance-refresh";
 import { EnduteClient } from "../integrations/endute";
 import { MonzoService } from "../application/monzo-service";
 import { MonzoTransactionImporter } from "../application/monzo-transactions";
@@ -110,6 +111,8 @@ async function initialize() {
     new DynamoAccessTokenStore(documents, config.DYNAMODB_TABLE),
   );
   const wealth = new WealthService(store);
+  const connections = new ConnectionService(store, provider, cipher);
+  const balances = new ScheduledBalances(store, monzo, endute, connections);
   const lambda = new LambdaClient({});
   const insights = new InsightsService(
     store.insights,
@@ -135,7 +138,7 @@ async function initialize() {
     categorisation,
     insights,
     wealth,
-    connections: new ConnectionService(store, provider, cipher),
+    connections,
     snapshots: new SnapshotService(store, provider, cipher, undefined, monzo, endute),
     isDatabaseReady: async () => {
       try {
@@ -152,6 +155,7 @@ async function initialize() {
     config,
     store,
     analysis,
+    balances,
     categorisation,
     insights,
     lambda,
@@ -221,7 +225,7 @@ export async function syncHandler(event: unknown) {
     runtime = undefined;
     throw error;
   });
-  const { store, analysis, categorisation, insights, lambda } = await runtime;
+  const { store, analysis, balances, categorisation, insights, lambda } = await runtime;
   const functionName = process.env.AWS_LAMBDA_FUNCTION_NAME;
   if (!functionName) throw new Error("Transaction worker function name is missing.");
   await runEnduteSchedule(
@@ -240,5 +244,6 @@ export async function syncHandler(event: unknown) {
     (owner) => categorisation.work(owner),
     (after) => store.categorisation.jobs(after),
     (owner) => insights.run(owner),
+    (owner) => balances.run(owner),
   );
 }

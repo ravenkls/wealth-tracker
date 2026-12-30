@@ -9,7 +9,7 @@ AWS account `235607286117`, region `eu-west-2`. CloudFront's ACM certificate is 
 - Private S3 assets behind CloudFront with origin access control and an extensionless-path SPA rewrite.
 - `/api/*`, `/auth/*` and `/mcp` route uncached to HTTP API Gateway and one ARM64 Node 24 Lambda.
 - One on-demand DynamoDB table with `pk`/`sk`, `expiresAt` TTL, point-in-time recovery and deletion protection.
-- A private transaction worker and EventBridge Scheduler running every five minutes import Endute and Monzo transactions into the same table. Monzo is read at most every 15 minutes within that schedule.
+- A private transaction worker and EventBridge Scheduler running every five minutes import Endute and Monzo transactions into the same table. Monzo is read at most every 15 minutes within that schedule. The same run reads connected balances: Endute every time, Monzo and Trading 212 at most every 15 minutes.
 - One rotating KMS key for provider credentials. Ciphertext is bound to the user/connection using encryption context.
 - Google OAuth configuration in Secrets Manager, loaded on cold start. No secrets in Terraform state, Lambda environment variables, browser bundles or GitHub secrets.
 - HttpOnly, Secure, SameSite=Lax session cookies. Both API mutations and logout validate the public origin.

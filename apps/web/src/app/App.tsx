@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { Alert, Box, Button, CircularProgress, Typography } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Routes, Route, Navigate, useLocation } from "react-router";
-import { hasTransactionFeed, useAppData } from "../lib/data";
+import { hasTransactionFeed, useAppData, useScheduledReload } from "../lib/data";
 const LiveOverview = lazy(() =>
   import("../features/overview/LiveOverview").then((module) => ({ default: module.LiveOverview })),
 );
@@ -176,6 +176,7 @@ function LivePages({
   readonly onClose: () => void;
 }) {
   useHistoryRefresh(data);
+  useScheduledReload();
   const bankFeed = hasTransactionFeed(data);
   return (
     <>

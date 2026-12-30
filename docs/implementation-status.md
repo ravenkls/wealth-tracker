@@ -158,3 +158,13 @@ Two pages changed in content as well as look:
 History leads with the latest recorded net worth and what was saved between readings; Analysis keeps its tabs and content with the frames removed. The live budget and the budget plan take the shared styles (pills, tabs, frameless tables) but were not redesigned. The development sample dashboard still renders the original card mockup.
 
 Verified with `pnpm check` and browser screenshots against mocked API responses: Overview, Accounts, History and every Analysis tab at desktop width in dark, Overview and Accounts in light, the four pages at phone width, Budget and the budget plan, and opening an account from a tile, a tile's menu and the table view. Not checked against a live account or the real API.
+
+## Scheduled balance refresh
+
+Connected balances used to change only on Refresh, on recording a snapshot or on connecting. The five-minute transaction job now reads them first (`ScheduledBalances` in `application/balance-refresh.ts`): Endute every run, Monzo and Trading 212 once 15 minutes have passed since the last read. Each connection fails on its own and never holds up the import. Endute is read without a lease and saved only when something changed; Monzo and Trading 212 go through the same refresh as the buttons, so their "updated" time moves on every read. A rate-limited Monzo now keeps a wait on the connection for the schedule.
+
+An owner with only a Trading 212 connection is registered for the schedule too, and stays registered while that connection exists. The open app reloads its data every five minutes while visible.
+
+A scheduled read changes a connection's version, so saving a selection or disconnecting from a dialog left open across one reports a conflict and reloads, as any other concurrent change does. Recording a snapshot in the second or two a scheduled read holds a connection is asked to retry.
+
+Verified with `pnpm check` and the DynamoDB integration tests. Not checked against live Monzo, Endute or Trading 212 accounts, and the in-app reload was not exercised in a browser.

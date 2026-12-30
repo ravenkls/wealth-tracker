@@ -92,3 +92,32 @@ it("runs a requested insights generation for one owner and nothing else", async 
   expect(sync).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
 });
+it("reads an owner's balances before importing, and imports even when they cannot be read", async () => {
+  const jobs = vi.fn<EnduteTransactionStore["jobs"]>(async () => ({ owners: [], next: undefined }));
+  const order: string[] = [];
+  const sync = vi.fn<EnduteTransactionsService["sync"]>(async () => {
+    order.push("sync");
+    return null;
+  });
+  const enqueue = vi.fn<(event: EnduteSyncEvent) => Promise<void>>(async () => {});
+  const balances = vi.fn<(owner: string) => Promise<void>>(async () => {
+    order.push("balances");
+  });
+  const run = () =>
+    runEnduteSchedule(
+      { kind: "sync", owner: "a" },
+      { jobs },
+      { sync },
+      enqueue,
+      undefined,
+      undefined,
+      undefined,
+      balances,
+    );
+  await run();
+  expect(balances).toHaveBeenCalledWith("a");
+  expect(order).toEqual(["balances", "sync"]);
+  balances.mockRejectedValueOnce(new Error("The table could not be read."));
+  await run();
+  expect(sync).toHaveBeenCalledTimes(2);
+});

@@ -956,6 +956,25 @@ it("requires reconnection after an ambiguous one-use refresh failure instead of 
   await expect(f.service.refresh(f.owner, id)).rejects.toThrow("Reconnect");
   expect(f.provider.refresh).toHaveBeenCalledTimes(1);
 });
+it("keeps a rate-limited Monzo's wait for the schedule and clears it on the next refresh", async () => {
+  const f = await monzoFixture();
+  const id = await f.service.complete(f.owner, "session", f.state, "code");
+  await f.service.refresh(f.owner, id);
+  const { MonzoError } = await import("../integrations/monzo");
+  f.provider.value.mockRejectedValueOnce(new MonzoError("Rate limited", "rate-limit", 120));
+  await expect(f.service.refresh(f.owner, id)).rejects.toThrow("Rate limited");
+  expect((await store.banks.get(f.owner, id))?.data).toMatchObject({
+    status: "ready",
+    error: "Rate limited",
+    retryAt: "2026-09-28T12:02:00.000Z",
+  });
+  f.provider.value.mockRejectedValueOnce(new MonzoError("Rate limited", "rate-limit"));
+  await expect(f.service.refresh(f.owner, id)).rejects.toThrow("Rate limited");
+  expect((await store.banks.get(f.owner, id))?.data.retryAt).toBe("2026-09-28T12:15:00.000Z");
+  // Refresh by hand is not held back by the wait.
+  await f.service.refresh(f.owner, id);
+  expect((await store.banks.get(f.owner, id))?.data).toMatchObject({ error: null, retryAt: null });
+});
 it("unsyncs missing pots only after a successful complete refresh", async () => {
   const f = await monzoFixture();
   const id = await f.service.complete(f.owner, "session", f.state, "code");
@@ -1671,6 +1690,68 @@ it("persists Endute throttling and prevents concurrent refresh or disconnect", a
   );
   await expect(f.service.refresh(f.owner, "endute")).rejects.toThrow("being refreshed");
   await expect(f.service.disconnect(f.owner, "endute", stored.version + 1)).rejects.toThrow("Wait");
+});
+
+it("polls Endute on the schedule without a lease, saving only what changed", async () => {
+  const f = await enduteFixture();
+  await f.service.select(f.owner, "endute", ["bank"], 1);
+  const bank = (await store.banks.get(f.owner, "endute"))!;
+  const account = (await store.accounts.list(f.owner))[0]!;
+  // Nothing moved, so neither the connection nor its account is saved again.
+  expect((await f.service.poll(f.owner, "endute"))?.version).toBe(bank.version);
+  expect(await store.banks.get(f.owner, "endute")).toEqual(bank);
+  expect(await store.accounts.get(f.owner, account.id)).toEqual(account);
+  const moved = {
+    ...f.value,
+    balances: [
+      { ...f.value.balances[0]!, balance: pence(125000), fetchedAt: "2026-09-28T11:00:00Z" },
+      f.value.balances[1]!,
+    ],
+  };
+  f.provider.value.mockResolvedValue(moved);
+  await f.service.poll(f.owner, "endute");
+  const saved = (await store.banks.get(f.owner, "endute"))!;
+  expect(saved.version).toBe(bank.version + 1);
+  expect(saved.data).toMatchObject({ leaseUntil: 0, status: "ready", error: null });
+  expect(saved.data.valuation?.balances[0]).toMatchObject({
+    balance: 125000,
+    fetchedAt: "2026-09-28T11:00:00Z",
+  });
+  expect((await store.accounts.get(f.owner, account.id))?.data.workingBalance).toBe(125000);
+  // A change made while Endute was being read wins, and the read is dropped.
+  f.provider.value.mockImplementationOnce(async () => {
+    await store.banks.save(
+      f.owner,
+      "endute",
+      { ...saved.data, version: saved.version + 1 },
+      saved.version,
+    );
+    return { ...moved, balances: [{ ...moved.balances[0]!, balance: pence(1) }] };
+  });
+  expect(await f.service.poll(f.owner, "endute")).toBeNull();
+  expect((await store.accounts.get(f.owner, account.id))?.data.workingBalance).toBe(125000);
+  // A failure is saved once, with any wait Endute asked for, and not again while it repeats.
+  const { EnduteError } = await import("../integrations/endute");
+  f.provider.value.mockRejectedValue(new EnduteError("Endute could not be reached."));
+  await expect(f.service.poll(f.owner, "endute")).rejects.toThrow("could not be reached");
+  const failed = (await store.banks.get(f.owner, "endute"))!;
+  expect(failed.data).toMatchObject({ error: "Endute could not be reached.", status: "ready" });
+  await expect(f.service.poll(f.owner, "endute")).rejects.toThrow("could not be reached");
+  expect((await store.banks.get(f.owner, "endute"))?.version).toBe(failed.version);
+  f.provider.value.mockRejectedValueOnce(new EnduteError("Rate limited", "throttled", 42));
+  await expect(f.service.poll(f.owner, "endute")).rejects.toThrow("Rate limited");
+  expect((await store.banks.get(f.owner, "endute"))?.data.retryAt).toBe("2026-09-28T12:00:42.000Z");
+  f.provider.value.mockRejectedValueOnce(new EnduteError("Key revoked", "invalid_api_key"));
+  await expect(f.service.poll(f.owner, "endute")).rejects.toThrow("Key revoked");
+  expect((await store.banks.get(f.owner, "endute"))?.data.status).toBe("reconnect");
+  // The next good read clears what the failures left.
+  f.provider.value.mockResolvedValue(moved);
+  await f.service.poll(f.owner, "endute");
+  expect((await store.banks.get(f.owner, "endute"))?.data).toMatchObject({
+    status: "ready",
+    error: null,
+    retryAt: null,
+  });
 });
 
 it("records mixed bank snapshots with per-account Endute timestamps and blocks failed reads", async () => {
@@ -2524,6 +2605,66 @@ it("stores a transaction once when Monzo and Endute both report it", async () =>
       (row) => row.upstream_transaction_id === "tx_B",
     )?.amount,
   ).toBe("-15.00");
+});
+
+it("keeps an owner with only an investment connection on the schedule and reads it there", async () => {
+  const { ConnectionService } = await import("../application/connection-service");
+  const { EnduteTransactionsService } = await import("../application/endute-transactions");
+  const { ScheduledBalances } = await import("../application/balance-refresh");
+  const { WealthService } = await import("../application/wealth-service");
+  const { LocalCredentialCipher } = await import("../auth/encryption");
+  const owner = randomUUID();
+  const cipher = new LocalCredentialCipher(Buffer.alloc(32, 6).toString("base64"));
+  let total = 50000;
+  let time = new Date("2026-09-28T12:00:00Z");
+  const provider: import("../integrations/trading212").InvestmentProvider = {
+    value: async () => ({
+      providerId: "212-scheduled",
+      total: pence(total),
+      cash: pence(10000),
+      positions: [],
+      fetchedAt: time.toISOString(),
+    }),
+    transactions: async () => ({ events: [], nextPage: null }),
+    dividends: async () => ({ events: [], nextPage: null }),
+  };
+  const connections = new ConnectionService(store, provider, cipher, () => time);
+  const none = async (): Promise<never> => {
+    throw new Error("No bank is connected.");
+  };
+  const transactions = new EnduteTransactionsService(
+    store,
+    { accounts: none, transactions: none },
+    cipher,
+  );
+  const unused = { refresh: none, poll: none };
+  const balances = new ScheduledBalances(store, unused, unused, connections, () => time);
+  const wealth = new WealthService(store);
+  expect((await store.transactions.jobs()).owners).not.toContain(owner);
+  const connection = await connections.connect(owner, {
+    name: "ISA",
+    accountType: "isa",
+    apiKey: "key",
+    apiSecret: "secret",
+  });
+  await wealth.bootstrap(owner);
+  expect((await store.transactions.jobs()).owners).toContain(owner);
+  // There is no bank to import from, and that no longer takes the owner off the schedule.
+  expect(await transactions.sync(owner, true)).toBeNull();
+  expect((await store.transactions.jobs()).owners).toContain(owner);
+  total = 51000;
+  time = new Date("2026-09-28T12:05:00Z");
+  await balances.run(owner);
+  expect((await store.connections.get(owner, connection.id))?.data.valuation.total).toBe(50000);
+  time = new Date("2026-09-28T12:15:00Z");
+  await balances.run(owner);
+  expect((await store.connections.get(owner, connection.id))?.data.valuation).toMatchObject({
+    total: 51000,
+    fetchedAt: "2026-09-28T12:15:00.000Z",
+  });
+  await connections.disconnect(owner, connection.id, connection.version + 1);
+  expect(await transactions.sync(owner, true)).toBeNull();
+  expect((await store.transactions.jobs()).owners).not.toContain(owner);
 });
 
 it("backs off a rate-limited Monzo without holding up Endute, and stops when disconnected", async () => {

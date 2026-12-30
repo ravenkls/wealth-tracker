@@ -5,6 +5,7 @@ import { InsightsService } from "../application/insights-service";
 import { runEnduteSchedule, type EnduteSyncEvent } from "../application/endute-scheduler";
 import { EnduteTransactionsService } from "../application/endute-transactions";
 import { EnduteService } from "../application/endute-service";
+import { ScheduledBalances } from "../application/balance-refresh";
 import { EnduteClient } from "../integrations/endute";
 import { MonzoService } from "../application/monzo-service";
 import { MonzoTransactionImporter } from "../application/monzo-transactions";
@@ -77,6 +78,8 @@ const categorisation = new CategorisationService(
 );
 const endute = new EnduteService(wealthStore, enduteClient, cipher);
 const wealth = new WealthService(wealthStore);
+const connections = new ConnectionService(wealthStore, provider, cipher);
+const balances = new ScheduledBalances(wealthStore, monzo, endute, connections);
 const insights: InsightsService = new InsightsService(
   wealthStore.insights,
   wealth,
@@ -98,7 +101,7 @@ const appRouter = createRouter({
   categorisation,
   insights,
   wealth,
-  connections: new ConnectionService(wealthStore, provider, cipher),
+  connections,
   snapshots: new SnapshotService(wealthStore, provider, cipher, undefined, monzo, endute),
   isDatabaseReady: () => isTableReady(database, config.tableName),
 });
@@ -171,6 +174,8 @@ async function syncLocalTransactions() {
       run,
       (owner) => categorisation.work(owner),
       (after) => wealthStore.categorisation.jobs(after),
+      undefined,
+      (owner) => balances.run(owner),
     );
   };
   try {

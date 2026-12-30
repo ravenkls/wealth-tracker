@@ -270,8 +270,9 @@ export class WealthService {
       ...accounts.map((record) => ({ id: record.id, kind: record.data.kind })),
       ...connections.map((record) => ({ id: record.id, kind: "investment" as const })),
     ];
-    // Either kind of bank connection is a transaction feed for the scheduled import.
-    if (banks.some((bank) => !bank.data.disconnected))
+    // The schedule imports transactions from either kind of bank connection, and reads the
+    // balance or value of every connection.
+    if ([...banks, ...connections].some((record) => !record.data.disconnected))
       await this.store.transactions.register(userId);
     return {
       budgetTargets,

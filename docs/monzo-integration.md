@@ -20,6 +20,8 @@ Monzo's [Developer API documentation](https://docs.monzo.com/) describes persona
 
 Record snapshot fetches selected Monzo connections and Trading 212 concurrently. Any required refresh failure prevents the snapshot save. Newly missing Monzo balances are archived and omitted from that snapshot. Their old readings remain in history. Manual input never supplies or overrides automated values.
 
+The five-minute schedule also refreshes a ready connection's balances, at most every 15 minutes, exactly as Refresh does: under the lease, updating working balances and unsyncing what has gone. A 429 is kept on the connection as a wait (its `Retry-After`, or 15 minutes without one) that the schedule honours; Refresh by hand is still tried. A connection awaiting approval or needing reconnection is left alone. Trading 212 values and holdings are read on the same 15-minute rhythm, including for an owner with no bank connection. The open app reloads every five minutes, in the background so that it does not keep the session alive.
+
 Saved bank readings retain provider, connection, external ID and fetch time. Corrections preserve them. Cash savings calculations continue to use cash balance changes; imported transactions (below) feed Analysis only and do not alter the existing income treatment. Changing the tracked account set makes the affected savings interval unavailable under the existing coverage checks. In particular, creating new Monzo accounts in place of manual accounts does not silently claim historical continuity.
 
 ## Storage and security

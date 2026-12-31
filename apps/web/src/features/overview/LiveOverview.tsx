@@ -173,8 +173,8 @@ export function LiveOverview({
       spending.tracking,
     ],
   );
-  // Whether the chart carries on along the trend is a choice kept on this device.
-  const [trendOn, setTrendOn] = useState(() => localStorage.getItem(trendKey) === "on");
+  // The chart carries on along the trend unless it has been switched off on this device.
+  const [trendOn, setTrendOn] = useState(() => localStorage.getItem(trendKey) !== "off");
   const [horizon, setHorizon] = useState<TrendHorizon>(12);
   const { points, trend } = useMemo(() => {
     const within = (span: HistoryRange) =>

@@ -212,7 +212,7 @@ changing as it has, over 6, 12 or 24 months.
   growth rate and no future contributions, and gives nothing until there are 6 monthly changes.
   It never looks further ahead than the history it is drawn from is long.
 - The caption gives the range in round figures and when the next round-figure total would be
-  reached at the fast and the slow pace. The switch and the horizon are kept on the device.
+  reached at the fast and the slow pace. It shows unless it has been switched off, a choice kept on the device.
 - It follows the pension switch, so the trend is for the same total the chart shows.
 
 Verified with `pnpm check` and in a browser against a seeded local app with 18 monthly snapshots.

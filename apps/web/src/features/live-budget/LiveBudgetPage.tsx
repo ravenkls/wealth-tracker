@@ -1,12 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Box,
   Button,
   IconButton,
-  Paper,
   Skeleton,
   Stack,
   Tooltip,
@@ -26,13 +25,11 @@ import {
   withoutPotCleared,
   type BudgetPeriod,
   type BudgetPlan,
-  type CategoryBudgets,
 } from "@wealth/domain";
 import { Icon } from "../../components/Icon";
 import { PageHeading } from "../../components/PageHeading";
 import { api } from "../../lib/api";
 import { errorMessage, useRefresh, type AppData } from "../../lib/data";
-import { formatPounds } from "../../lib/money";
 import { useNow } from "../../lib/useNow";
 import { useCategories } from "../analysis/CategoriesPanel";
 import { spendingOf } from "../analysis/ledgerModel";
@@ -41,6 +38,7 @@ import type { DetailActions } from "./BudgetDetail";
 import { Envelopes } from "./Envelopes";
 import { ledgerRange } from "./liveBudgetModel";
 import { PeriodControl } from "./parts";
+import { usePayments } from "./usePayments";
 
 export function LiveBudgetPage({ data }: { readonly data: AppData }) {
   const plan = data.budget?.plan ?? null;
@@ -82,6 +80,18 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
       }),
     onSuccess: () => refresh(),
   });
+  const payments = usePayments(links ?? []);
+  const client = useQueryClient();
+  const link = useMutation({
+    mutationFn: ({ categoryId, envelope }: { categoryId: string; envelope: string | null }) =>
+      api.categories.save.mutate({
+        categories: categories.data!.categories.map((item) =>
+          item.id === categoryId ? { ...item, budgetCategory: envelope } : item,
+        ),
+        expectedVersion: categories.data!.version,
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["purchase-categories"] }),
+  });
   const thisMonth = month(today.slice(0, 7));
   const actions: DetailActions = {
     saving: save.isPending,
@@ -96,6 +106,14 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
     onUndoMove: (move) => save.mutate(withoutBudgetMove(plan!, move)),
     onHold: (hold, done) => save.mutate(withBudgetHold(plan!, hold, today), { onSuccess: done }),
     onUndoHold: (hold) => save.mutate(withoutBudgetHold(plan!, hold)),
+    payments,
+    categories: links ?? [],
+    onAmount: (lineId, amount) =>
+      save.mutate({
+        expenses: plan!.expenses.map((line) => (line.id === lineId ? { ...line, amount } : line)),
+      }),
+    linking: link.isPending,
+    onLink: (categoryId, envelope) => link.mutate({ categoryId, envelope }),
   };
   const choose = (next: BudgetPeriod) => {
     setChosen(next);
@@ -174,6 +192,7 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
       ) : (
         <Stack sx={{ gap: 2.5 }}>
           {save.error && <Alert severity="error">{errorMessage(save.error)}</Alert>}
+          {link.error && <Alert severity="error">{errorMessage(link.error)}</Alert>}
           <Envelopes
             all={all}
             plan={plan!}
@@ -182,68 +201,8 @@ export function LiveBudgetPage({ data }: { readonly data: AppData }) {
             actions={actions}
             preview={budgets}
           />
-          <Unbudgeted all={all} />
         </Stack>
       )}
     </>
-  );
-}
-
-// Spending no monthly budget line covers, so it is not left out of sight.
-function Unbudgeted({ all }: { readonly all: CategoryBudgets }) {
-  const rows = [
-    ...all.unbudgeted.filter((row) => row.spent > 0),
-    ...(all.uncategorised > 0
-      ? [{ id: "uncategorised", name: "Uncategorised", spent: all.uncategorised }]
-      : []),
-  ];
-  if (!rows.length) return null;
-  return (
-    <Paper
-      variant="outlined"
-      component="section"
-      aria-label="No budget yet"
-      sx={{ px: { xs: 2, sm: 3 }, pt: 2.5, pb: 1 }}
-    >
-      <Box
-        sx={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: "4px 16px",
-          pb: 1.5,
-        }}
-      >
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
-          No budget yet
-        </Typography>
-        <Typography
-          component={Link}
-          to="/budget/plan"
-          sx={{ fontSize: 13, fontWeight: 600, color: "primary.main", textDecoration: "none" }}
-        >
-          Give these a budget
-        </Typography>
-      </Box>
-      {rows.map((row) => (
-        <Box
-          key={row.id}
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: 2,
-            py: 1.4,
-            borderTop: 1,
-            borderColor: "divider",
-          }}
-        >
-          <Typography noWrap>{row.name}</Typography>
-          <Typography color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
-            {formatPounds(row.spent)} spent this month
-          </Typography>
-        </Box>
-      ))}
-    </Paper>
   );
 }

@@ -11,6 +11,8 @@ import type { LedgerEntry } from "../analysis/ledgerModel";
 import { BudgetDetail, type DetailActions, type Moving } from "./BudgetDetail";
 import { envelopeView, monthName, moveEffect, mover, type MoverChoice } from "./liveBudgetModel";
 import { asideHatch, envelopeGrid, EnvelopeTile, SectionHeading, Summary } from "./parts";
+import { sortView } from "./sortingModel";
+import { ToSort, ToSortCard } from "./ToSort";
 
 // The envelope that most needs looking at: the one furthest over, else in weekly mode the one
 // furthest ahead for the month, else the first.
@@ -28,6 +30,9 @@ const startWith = (all: CategoryBudgets) => {
   return over ?? ahead ?? everyday[0] ?? all.budgets[0];
 };
 
+// What the side panel shows in place of an envelope while payments are being sorted.
+const SORT = "\u0000sort";
+
 // The page: what is left, every budget as an envelope that drains, and one of them up close.
 // Beside the envelopes on a wide window, and a sheet that slides in on a narrow one.
 export function Envelopes({
@@ -39,7 +44,7 @@ export function Envelopes({
   preview,
 }: {
   readonly all: CategoryBudgets;
-  readonly plan: Pick<BudgetPlan, "liveBudgetMoves" | "liveBudgetHolds">;
+  readonly plan: Pick<BudgetPlan, "liveBudgetMoves" | "liveBudgetHolds" | "expenses">;
   readonly entries: readonly LedgerEntry[];
   readonly today: string;
   readonly actions: DetailActions;
@@ -53,13 +58,22 @@ export function Envelopes({
   const find = (name: string | null) => all.budgets.find((row) => row.name === name);
   // The envelope the page opens on stays put while you fix it, rather than jumping to the next one.
   const [opening] = useState(() => startWith(all)?.name ?? null);
-  const shown = find(picked) ?? (wide ? (find(opening) ?? startWith(all)) : undefined);
+  const sort = useMemo(
+    () => sortView(entries, all, actions.categories, today),
+    [entries, all, actions.categories, today],
+  );
+  const sorting = picked === SORT;
+  const shown = sorting
+    ? undefined
+    : (find(picked) ?? (wide ? (find(opening) ?? startWith(all)) : undefined));
   // Money being moved into the envelope on show: the choice so far, and every budget as that
   // choice would leave it, so the tiles can show the result before it is saved.
   const [choice, setChoice] = useState<MoverChoice | null>(null);
   const select = (name: string | null) => {
     setPicked(name);
     setChoice(null);
+    // What was last moved belongs to the panel being left.
+    actions.payments.dismiss();
   };
   const { view, next } = useMemo(() => {
     const view = shown && choice ? mover(all, shown, choice) : null;
@@ -91,6 +105,7 @@ export function Envelopes({
   };
   const detail = (row: CategoryBudget) => (
     <BudgetDetail
+      key={row.name}
       all={all}
       row={row}
       plan={plan}
@@ -117,9 +132,21 @@ export function Envelopes({
   );
   const everyday = all.budgets.filter((row) => row.behaviour === "reset");
   const others = all.budgets.filter((row) => row.behaviour !== "reset");
+  const sorter = (
+    <ToSort
+      view={sort}
+      all={all}
+      entries={entries}
+      categories={actions.categories}
+      payments={actions.payments}
+    />
+  );
   return (
     <>
       <Summary all={all} />
+      {(sort.count > 0 || sorting) && (
+        <ToSortCard view={sort} selected={sorting} onOpen={() => select(SORT)} />
+      )}
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2.5 }}>
         <Box sx={{ flex: 1, minWidth: 0, display: "grid", gap: 1.75 }}>
           {everyday.length > 0 && (
@@ -166,11 +193,11 @@ export function Envelopes({
             </>
           )}
         </Box>
-        {wide && shown && (
+        {wide && (shown || sorting) && (
           <Paper
             variant="outlined"
             component="aside"
-            aria-label={`${shown.name} in detail`}
+            aria-label={shown ? `${shown.name} in detail` : "To sort"}
             sx={{
               flex: "0 0 372px",
               minWidth: 0,
@@ -181,13 +208,13 @@ export function Envelopes({
               overflowY: "auto",
             }}
           >
-            {detail(shown)}
+            {shown ? detail(shown) : sorter}
           </Paper>
         )}
       </Box>
       <Drawer
         anchor={phone ? "bottom" : "right"}
-        open={!wide && !!shown}
+        open={!wide && (!!shown || sorting)}
         onClose={() => select(null)}
         slotProps={{
           paper: {
@@ -205,7 +232,7 @@ export function Envelopes({
           },
         }}
       >
-        {!wide && shown && (
+        {!wide && (shown || sorting) && (
           <Box sx={{ display: "grid", gap: 2.5, overflowY: "auto" }}>
             {phone && (
               <Box
@@ -219,7 +246,7 @@ export function Envelopes({
                 }}
               />
             )}
-            {detail(shown)}
+            {shown ? detail(shown) : sorter}
             {!view && (
               <Button variant="contained" size="large" onClick={() => select(null)}>
                 Done

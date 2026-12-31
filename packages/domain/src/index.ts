@@ -19,7 +19,9 @@ export {
 } from "./investment-types";
 export type { InvestmentType, InvestmentTypeChoices } from "./investment-types";
 export type { NetWorthBalances } from "./net-worth";
-export { monthlyChart, monthDistance } from "./history";
+export { monthlyChart, monthDistance, monthsAfter } from "./history";
+export { netWorthTrend } from "./net-worth-trend";
+export type { NetWorthTrend } from "./net-worth-trend";
 export type { HistoryRange, MonthlyValue } from "./history";
 export {
   monthlyPay,

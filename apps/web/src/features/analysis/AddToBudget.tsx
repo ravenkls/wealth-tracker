@@ -39,22 +39,47 @@ export function AddToBudget({
       <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
         Add to budget
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
-        {open && (
-          <AddToBudgetForm analysis={analysis} category={category} onClose={() => setOpen(false)} />
-        )}
-      </Dialog>
+      <AddToBudgetDialog
+        open={open}
+        category={category}
+        average={(months) => recentMonthlyAverage(analysis, category, months)}
+        onClose={() => setOpen(false)}
+      />
     </>
   );
 }
 
-function AddToBudgetForm({
-  analysis,
+// What a category has averaged over its most recent finished months, and how many there were.
+type Average = (months: number) => { months: number; average: number };
+// Links a transaction category to a budget category, with a monthly amount suggested from
+// what it has been costing.
+export function AddToBudgetDialog({
+  open,
   category,
+  average,
   onClose,
 }: {
-  readonly analysis: Analysis;
-  readonly category: Analysis["categories"][number];
+  readonly open: boolean;
+  readonly category: { id: string; name: string } | null;
+  readonly average: Average;
+  readonly onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      {open && category && (
+        <AddToBudgetForm category={category} average={average} onClose={onClose} />
+      )}
+    </Dialog>
+  );
+}
+
+function AddToBudgetForm({
+  category,
+  average,
+  onClose,
+}: {
+  readonly category: { id: string; name: string };
+  readonly average: Average;
   readonly onClose: () => void;
 }) {
   const client = useQueryClient();
@@ -63,14 +88,13 @@ function AddToBudgetForm({
   const budget = wealth.data?.budget ?? null;
   const names = budget ? [...monthlyBudgets(budget.plan).keys()] : [];
   const [span, setSpan] = useState<(typeof spans)[number]>(3);
-  const suggestion = (months: number) =>
-    moneyInput(Math.round(recentMonthlyAverage(analysis, category, months).average));
+  const suggestion = (months: number) => moneyInput(Math.round(average(months).average));
   const [amount, setAmount] = useState(() => suggestion(span));
   const [mode, setMode] = useState<"existing" | "new">(names.length ? "existing" : "new");
   const [existing, setExisting] = useState(names[0] ?? "");
   const [created, setCreated] = useState(category.name);
   const target = mode === "existing" ? existing : created.trim();
-  const { months } = recentMonthlyAverage(analysis, category, span);
+  const { months } = average(span);
   // Linking to an existing category needs no new expense unless it adds to that budget.
   const adds = (value: number) => mode === "new" || value > 0;
   const parsed = (() => {

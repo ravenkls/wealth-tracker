@@ -25,6 +25,15 @@ export interface ChartSeries {
   signed?: boolean;
   dashed?: boolean;
 }
+// A shaded range between two keys of the points, with an optional dotted line through it. For
+// something that is not a recorded value, so it has no dots and its tooltip reads as a range.
+export interface ChartBand {
+  low: string;
+  high: string;
+  middle?: string;
+  name: string;
+  color: string;
+}
 export function TimelineChart({
   points,
   currency = "GBP",
@@ -37,6 +46,8 @@ export function TimelineChart({
   height = 280,
   zoom = false,
   axis = "left",
+  band,
+  marker,
 }: {
   readonly points: TimePoint[];
   readonly currency?: string;
@@ -51,6 +62,9 @@ export function TimelineChart({
   readonly zoom?: boolean;
   // The side the value axis and its labels sit on.
   readonly axis?: "left" | "right";
+  readonly band?: ChartBand | undefined;
+  // A dashed line down from a label on the time axis, with a few words beside it.
+  readonly marker?: { at: string; text: string } | undefined;
 }) {
   const fillId = useId();
   if (!points.some((point) => series.some((item) => typeof point[item.key] === "number")))
@@ -98,10 +112,23 @@ export function TimelineChart({
             />
             {!zoom && <ReferenceLine y={0} stroke="var(--chart-muted)" />}
             <Tooltip
-              formatter={(value, name) => [
-                percent ? Number(value).toFixed(1) + "%" : chartMoney(Number(value), currency),
-                name,
-              ]}
+              formatter={(value, name) =>
+                // A range with no width is where the band leaves a recorded value: nothing to say.
+                Array.isArray(value) && value[0] === value[1]
+                  ? null
+                  : [
+                      Array.isArray(value)
+                        ? // A trend is not known to the penny.
+                          `${chartMoney(Number(value[0]), currency)} to ${chartMoney(Number(value[1]), currency)}`.replace(
+                            /\.00\b/g,
+                            "",
+                          )
+                        : percent
+                          ? Number(value).toFixed(1) + "%"
+                          : chartMoney(Number(value), currency),
+                      name,
+                    ]
+              }
               labelFormatter={(label, payload) =>
                 String(payload[0]?.payload[detailKey] ?? formatLabel(label))
               }
@@ -109,6 +136,54 @@ export function TimelineChart({
               itemStyle={{ color: "var(--chart-text)" }}
               cursor={{ stroke: "var(--chart-muted)", fill: "var(--chart-hover)" }}
             />
+            {marker && (
+              <ReferenceLine
+                x={marker.at}
+                stroke="var(--chart-muted)"
+                strokeDasharray="3 4"
+                label={{
+                  value: marker.text,
+                  position: "insideTopLeft",
+                  fill: "var(--chart-muted)",
+                  fontSize: 11.5,
+                  offset: 8,
+                }}
+              />
+            )}
+            {band && (
+              <Area
+                name={band.name}
+                dataKey={(point: TimePoint) =>
+                  typeof point[band.low] === "number" ? [point[band.low], point[band.high]] : null
+                }
+                type="linear"
+                stroke={band.color}
+                strokeOpacity={0.4}
+                strokeWidth={1}
+                fill={band.color}
+                fillOpacity={0.15}
+                dot={false}
+                activeDot={false}
+                connectNulls
+                isAnimationActive={false}
+              />
+            )}
+            {band?.middle && (
+              <Line
+                dataKey={band.middle}
+                type="linear"
+                stroke={band.color}
+                strokeOpacity={0.75}
+                strokeWidth={2}
+                strokeDasharray="2 6"
+                strokeLinecap="round"
+                dot={false}
+                activeDot={false}
+                tooltipType="none"
+                connectNulls
+                isAnimationActive={false}
+              />
+            )}
             {series.map((item) =>
               item.type === "bar" ? (
                 <Bar

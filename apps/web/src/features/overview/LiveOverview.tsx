@@ -3,7 +3,7 @@ import { countedAssets, selectedNetWorth, filterNetWorthPoints } from "./assetSe
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { Link } from "react-router";
-import { formatGbp, formatMonth, pence } from "@wealth/domain";
+import { formatGbp, formatMonth, month, pence } from "@wealth/domain";
 import type { HistoryRange } from "@wealth/domain";
 import { hasTransactionFeed, type AppData } from "../../lib/data";
 import { Icon } from "../../components/Icon";
@@ -11,6 +11,7 @@ import { BigMoney, divided, sectionRule } from "../../components/open";
 import { PageHeading } from "../../components/PageHeading";
 import { RangeControl } from "../../components/charts/RangeControl";
 import { PensionSwitch } from "../../components/PensionSwitch";
+import { SwitchPill } from "../../components/SwitchPill";
 import { usePensions } from "../../app/PensionProvider";
 import { TimelineChart } from "../../components/charts/TimelineChart";
 import { historyPoints } from "../../components/charts/chartData";
@@ -19,6 +20,8 @@ import { AssetSplit } from "./AssetSplit";
 import { BudgetStrip } from "./BudgetStrip";
 import { holdings, upcomingPayments } from "./dashboardModel";
 import { rankInsights, spendingInsights, wealthInsights } from "./insights";
+import { trendView, type TrendHorizon } from "./trend";
+import { TrendNote } from "./TrendNote";
 import { UpdatePrompt } from "./UpdatePrompt";
 import { useGeneratedInsights } from "./useGeneratedInsights";
 import { useSpending } from "./useSpending";
@@ -116,6 +119,8 @@ function SpendingSection({ spending }: { readonly spending: Spending }) {
   );
 }
 
+const trendKey = "wealth-net-worth-trend";
+
 export function LiveOverview({
   data,
   onRecord,
@@ -168,10 +173,38 @@ export function LiveOverview({
       spending.tracking,
     ],
   );
+  // Whether the chart carries on along the trend is a choice kept on this device.
+  const [trendOn, setTrendOn] = useState(() => localStorage.getItem(trendKey) === "on");
+  const [horizon, setHorizon] = useState<TrendHorizon>(12);
+  const { points, trend } = useMemo(() => {
+    const within = (span: HistoryRange) =>
+      filterNetWorthPoints(
+        historyPoints(data.snapshots, span, data.currentMonth),
+        countedAssets(includePensions),
+      );
+    const points = within(range);
+    const totals = within("All").flatMap((point) =>
+      typeof point.total === "number" ? [{ month: month(point.label), total: point.total }] : [],
+    );
+    // A horizon the history cannot support falls back to the longest it can.
+    const reach = trendView(points, totals, 6)?.horizons.at(-1)?.months ?? 6;
+    return { points, trend: trendView(points, totals, horizon <= reach ? horizon : reach) };
+  }, [data.snapshots, data.currentMonth, includePensions, range, horizon]);
+  const shown = trendOn ? trend : null;
   const controls = latest && (
     <>
       <RangeControl value={range} onChange={setRange} />
       <PensionSwitch />
+      {trend && (
+        <SwitchPill
+          label="Trend"
+          checked={trendOn}
+          onChange={(next) => {
+            localStorage.setItem(trendKey, next ? "on" : "off");
+            setTrendOn(next);
+          }}
+        />
+      )}
     </>
   );
   const recorded = latest?.month === data.currentMonth;
@@ -306,11 +339,20 @@ export function LiveOverview({
                   zoom
                   axis="right"
                   showLegend={false}
-                  points={filterNetWorthPoints(
-                    historyPoints(data.snapshots, range, data.currentMonth),
-                    assets,
-                  )}
+                  points={shown?.points ?? points}
                   series={[{ key: "total", name: totalLabel, color: accent, type: "area" }]}
+                  band={
+                    shown
+                      ? {
+                          low: "trendLow",
+                          high: "trendHigh",
+                          middle: "trendMiddle",
+                          name: "Trend range",
+                          color: accent,
+                        }
+                      : undefined
+                  }
+                  marker={shown?.marker ?? undefined}
                 />
               </Box>
               {/* On a phone the range and pensions choice sit under the chart they change. */}
@@ -326,6 +368,13 @@ export function LiveOverview({
               >
                 {controls}
               </Box>
+              {shown && (
+                <TrendNote
+                  view={shown}
+                  horizon={shown.horizons.some((option) => option.months === horizon) ? horizon : 6}
+                  onHorizon={setHorizon}
+                />
+              )}
               <AssetSplit latest={latest} previous={previous} assets={assets} />
             </Box>
             <InsightFeed

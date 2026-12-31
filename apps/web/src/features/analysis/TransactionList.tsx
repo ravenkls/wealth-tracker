@@ -49,12 +49,14 @@ export const fromLedger = (entry: LedgerEntry): ManagedTransaction => ({
   excluded: false,
 });
 
-// Patch every cached ledger window at once so analysis updates before the refetch lands.
-function patchLedger(
+// Patch every cached ledger window at once so analysis updates before the refetch lands. The
+// entries to change are named by their key, or picked out by a test.
+export function patchLedger(
   client: ReturnType<typeof useQueryClient>,
-  key: string,
+  match: string | ((entry: LedgerEntry) => boolean),
   update: (entry: LedgerEntry) => LedgerEntry | null,
 ) {
+  const matches = typeof match === "string" ? (entry: LedgerEntry) => entry.key === match : match;
   client.setQueriesData<InfiniteData<LedgerPage>>(
     { queryKey: ["transaction-ledger"] },
     (data) =>
@@ -63,7 +65,7 @@ function patchLedger(
         pages: data.pages.map((page) => ({
           ...page,
           entries: page.entries.flatMap((entry) =>
-            entry.key === key ? (update(entry) ?? []) : [entry],
+            matches(entry) ? (update(entry) ?? []) : [entry],
           ),
         })),
       },

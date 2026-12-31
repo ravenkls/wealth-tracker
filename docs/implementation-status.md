@@ -176,3 +176,43 @@ Committed spending is worked out in the browser from about 13 months of transact
 On Accounts the summary above the accounts (the headline, the sum beside it and the bar) is a placeholder until committed spending is known, instead of showing figures that then change. The accounts underneath show straight away, since nothing in them depends on it.
 
 Verified with `pnpm check`, the DynamoDB integration tests (2,100 rows: 2,000 then 100, each once, newest first) and in a browser against a seeded local app, where 2,472 transactions arrived in two requests. The time saved was not measured against the deployed API.
+
+## Sorting payments from the budget
+
+The live budget is also where payments are sorted, so the budget can be managed without leaving
+the page.
+
+- A payment in an envelope's list opens to be moved: to another envelope, to a category no
+  envelope counts, or out of spending. An envelope fed by several categories asks which one.
+  One switch makes the choice a rule for every payment from that merchant; a payment with no
+  known merchant cannot have one.
+- A move of one payment is saved as a category chosen by hand (`categories.assign`), or
+  `analysis.exclude` for "Not spending". A move for a merchant saves a rule (`rules.save`).
+  Each can be undone from the notice in the same panel, which puts back the category, the
+  exclusion or the earlier rule.
+- An envelope has a "Set up" tab: the monthly amount of each plan line behind it, the
+  transaction categories that count towards it, and how it behaves. Adding or removing plan
+  lines stays on the budget plan.
+- "To sort" sits above the envelopes while anything is uncounted: this month's spending with no
+  category, each with the envelope the same merchant's payments usually go to, and categories
+  with spending but no envelope, which can be given one. It replaces the read-only
+  "No budget yet" list.
+
+Verified with `pnpm check` and in a browser against a seeded local app, on a phone-sized and a
+desktop screen: moving a payment and undoing it, a merchant rule and undoing it, accepting a
+"To sort" suggestion, changing an amount, and unlinking and relinking a category.
+
+## Net worth trend on the Overview
+
+The net worth chart can carry a trend: a shaded range for where the total would be if it kept
+changing as it has, over 6, 12 or 24 months.
+
+- `netWorthTrend` in the domain package takes the last 12 monthly changes and uses the lower
+  quartile, the median and the upper quartile as the slow, typical and fast pace. It assumes no
+  growth rate and no future contributions, and gives nothing until there are 6 monthly changes.
+  It never looks further ahead than the history it is drawn from is long.
+- The caption gives the range in round figures and when the next round-figure total would be
+  reached at the fast and the slow pace. The switch and the horizon are kept on the device.
+- It follows the pension switch, so the trend is for the same total the chart shows.
+
+Verified with `pnpm check` and in a browser against a seeded local app with 18 monthly snapshots.

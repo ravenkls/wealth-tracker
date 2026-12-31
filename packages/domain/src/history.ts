@@ -19,6 +19,9 @@ function fromOrdinal(value: number): Month {
 export function monthDistance(earlier: Month, later: Month) {
   return ordinal(later) - ordinal(earlier);
 }
+export function monthsAfter(value: Month, count: number) {
+  return fromOrdinal(ordinal(value) + count);
+}
 
 export function monthlyChart(
   values: readonly MonthlyValue[],

@@ -34,7 +34,7 @@ resource "aws_lambda_function" "api" {
       CREDENTIAL_KEY_ARN    = aws_kms_key.credentials.arn
       GOOGLE_SECRET_ARN     = aws_secretsmanager_secret.google.arn
       GEMINI_SECRET_ARN     = aws_secretsmanager_secret.gemini.arn
-      GEMINI_MODEL          = "gemini-3.1-flash-lite"
+      GEMINI_MODEL          = "gemini-3.8-flash"
       GEMINI_INSIGHTS_MODEL = "gemini-3.8-flash"
       # The private worker's name, written out rather than referenced: the worker copies this block.
       WORKER_FUNCTION_NAME = "${local.name}-endute-sync"

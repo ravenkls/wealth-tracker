@@ -9,15 +9,20 @@ export interface CategoryConfig {
   categories: PurchaseCategory[];
   generation: string;
 }
+// Why an automatic category is worth a second look: Gemini called it a guess, it differs from
+// where the merchant's transactions usually go, or it is a first, large payment to a merchant.
+export type ReviewReason = "unsure" | "differs" | "new";
 export interface Classification {
   categoryId: string | null;
-  source: "manual" | "gemini";
+  // "memory" is the user's own earlier choice for the merchant, reused without asking Gemini.
+  source: "manual" | "gemini" | "memory";
   version: number;
   generation: string;
   digest: string;
   model: string | null;
   updatedAt: string;
   failed?: boolean;
+  review?: ReviewReason;
 }
 export interface PendingClassification {
   id: string;
@@ -25,6 +30,13 @@ export interface PendingClassification {
   digest: string;
   attempts: number;
   generation?: string;
+}
+// A pending transaction inside a batch, with what its merchant's history said when it was sent.
+export interface BatchItem extends PendingClassification {
+  // The category the merchant clearly has; an answer that differs from it is flagged.
+  usual?: string;
+  // A first, large payment to the merchant.
+  fresh?: boolean;
 }
 export interface ClassificationBatch {
   id: string;
@@ -35,7 +47,7 @@ export interface ClassificationBatch {
   generation: string;
   model: string;
   createdAt: string;
-  items: PendingClassification[];
+  items: BatchItem[];
   nextIndex?: number;
 }
 interface Rebuild {
@@ -148,6 +160,7 @@ export class CategorisationStore {
           model: item.model ?? null,
           updatedAt: item.updatedAt,
           failed: Boolean(item.failed),
+          ...(item.review ? { review: item.review } : {}),
         },
       ]),
     );
@@ -165,12 +178,14 @@ export class CategorisationStore {
       if (!hasErrorName(error, "ConditionalCheckFailedException")) throw error;
     }
   }
+  /** Saves an automatic answer for a pending transaction, from Gemini unless `memory` is set. */
   async apply(
     owner: string,
-    batch: ClassificationBatch,
+    batch: Pick<ClassificationBatch, "version" | "generation"> & { model: string | null },
     row: PendingClassification,
     categoryId: string | null,
     failed = false,
+    extra: { memory?: boolean; review?: ReviewReason } = {},
   ) {
     const previous = (await this.classifications(owner, [row.id])).get(row.id);
     const result = await this.service.transaction
@@ -198,13 +213,14 @@ export class CategorisationStore {
             owner,
             id: row.id,
             categoryId: failed ? (previous?.categoryId ?? null) : categoryId,
-            source: "gemini",
+            source: extra.memory ? "memory" : "gemini",
             version: (previous?.version ?? 0) + 1,
             generation: batch.generation,
             digest: row.digest,
             model: batch.model,
             updatedAt: new Date().toISOString(),
             failed,
+            ...(extra.review && !failed && categoryId ? { review: extra.review } : {}),
           })
           .where(
             (a, o) =>

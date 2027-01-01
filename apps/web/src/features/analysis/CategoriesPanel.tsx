@@ -24,6 +24,57 @@ import { categoryRoleLabels, categoryRoles, type CategoryRole } from "@wealth/do
 import { Icon } from "../../components/Icon";
 import { api, backgroundApi } from "../../lib/api";
 import { errorMessage } from "../../lib/data";
+import { recategoriseCostLines } from "./recategoriseCost";
+
+// What recategorising everything would send to Gemini and roughly cost, shown before it is run.
+function RecategoriseCost({ enabled }: { readonly enabled: boolean }) {
+  const estimate = useQuery({
+    enabled,
+    queryKey: ["recategorise-estimate"],
+    queryFn: () => api.categories.estimate.query(),
+    // Worked out afresh each time it is asked for.
+    gcTime: 0,
+  });
+  if (!enabled) return null;
+  return (
+    <Box
+      component="output"
+      sx={{
+        display: "block",
+        mt: 2,
+        px: 1.75,
+        py: 1.5,
+        borderRadius: "12px",
+        border: 1,
+        borderColor: "var(--app-line-strong)",
+        bgcolor: "var(--app-inset)",
+      }}
+    >
+      {estimate.isPending ? (
+        <>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+            Working out what this would cost…
+          </Typography>
+          <Skeleton width="80%" />
+        </>
+      ) : estimate.isError ? (
+        <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+          The cost could not be worked out. You can still go ahead.
+        </Typography>
+      ) : (
+        recategoriseCostLines(estimate.data).map((line, index) => (
+          <Typography
+            key={line}
+            color={index ? "text.secondary" : "text.primary"}
+            sx={{ fontSize: 13, textWrap: "pretty", mt: index ? 0.75 : 0 }}
+          >
+            {line}
+          </Typography>
+        ))
+      )}
+    </Box>
+  );
+}
 
 export function useCategories(enabled = true) {
   return useQuery({
@@ -449,6 +500,7 @@ export function CategoriesPanel({
               <Typography color="text.secondary" sx={{ fontSize: 12 }}>
                 Existing labels stay visible while processing. Manual choices are preserved.
               </Typography>
+              <RecategoriseCost enabled={open && recategorise} />
             </>
           )}
         </Box>
@@ -481,6 +533,7 @@ export function CategoriesPanel({
             Use your current category names for your full imported history. Existing labels stay
             visible while processing, and manual choices are preserved.
           </Typography>
+          <RecategoriseCost enabled={confirm} />
           <Typography color="text.secondary" sx={{ mt: 2, fontSize: 13 }}>
             Batch processing can take up to 24 hours or longer.
           </Typography>

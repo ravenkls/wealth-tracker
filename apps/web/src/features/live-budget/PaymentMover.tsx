@@ -71,15 +71,21 @@ export function PaymentNotice({ payments }: { readonly payments: Payments }) {
       }}
     >
       <Typography sx={{ fontSize: 12.5, textWrap: "pretty" }}>{payments.done}</Typography>
-      <Button
-        size="small"
-        variant="outlined"
-        disabled={payments.busy}
-        onClick={payments.undo}
-        sx={{ flexShrink: 0 }}
-      >
-        Undo
-      </Button>
+      {payments.canUndo ? (
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={payments.busy}
+          onClick={payments.undo}
+          sx={{ flexShrink: 0 }}
+        >
+          Undo
+        </Button>
+      ) : (
+        <Button size="small" onClick={payments.dismiss} sx={{ flexShrink: 0 }}>
+          OK
+        </Button>
+      )}
     </Box>
   );
 }

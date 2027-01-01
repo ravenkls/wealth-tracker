@@ -2099,7 +2099,13 @@ it("categorises queued imports, preserves manual choices and rejects stale batch
   expect(submissions).toBe(1);
   expect((await service.list(owner)).rows[0]!.categorisationStatus).toBe("manual");
 
-  const second = { ...row, id: randomUUID(), description: "Sainsbury" };
+  // Another shop: a second Tesco payment would follow the choice just made by hand.
+  const second = {
+    ...row,
+    id: randomUUID(),
+    description: "Sainsbury",
+    enrichment: { ...row.enrichment, merchant_name: "Sainsbury's" },
+  };
   const secondLease = (await store.transactions.acquire(owner, "import2", Date.now()))!;
   await store.transactions.putPage(owner, [second], "import2");
   await store.transactions.checkpoint(owner, secondLease, true);
@@ -2121,7 +2127,12 @@ it("categorises queued imports, preserves manual choices and rejects stale batch
     "Food",
   );
 
-  const third = { ...row, id: randomUUID(), description: "Unknown" };
+  const third = {
+    ...row,
+    id: randomUUID(),
+    description: "Unknown",
+    enrichment: { ...row.enrichment, merchant_name: "Corner Shop" },
+  };
   const thirdLease = (await store.transactions.acquire(owner, "import3", Date.now()))!;
   await store.transactions.putPage(owner, [third], "import3");
   await store.transactions.checkpoint(owner, thirdLease, true);
@@ -2141,6 +2152,205 @@ it("categorises queued imports, preserves manual choices and rejects stale batch
   expect((await service.list(owner)).rows.find((r) => r.id === third.id)!.customCategory).toBe(
     "Food",
   );
+});
+
+it("reuses the user's choice for a merchant, sends the rest with its history and flags answers worth a check", async () => {
+  const { CategorisationService } = await import("../application/categorisation");
+  const { emptySync } = await import("./endute-transactions");
+  const owner = `memory-${randomUUID()}`,
+    accountId = randomUUID();
+  const groceries = { id: randomUUID(), name: "Groceries" };
+  const pubs = { id: randomUUID(), name: "Pubs" };
+  await store.banks.save(
+    owner,
+    "endute",
+    {
+      id: "endute",
+      provider: "endute",
+      name: "Endute",
+      encryptedCredentials: "encrypted",
+      disconnected: false,
+      version: 1,
+      accountIds: [],
+      selectedExternalIds: [],
+      lastRefreshedAt: null,
+    } as unknown as import("@wealth/domain").BankConnection,
+    0,
+  );
+  const payment = (
+    description: string,
+    amount: string,
+    merchant: string | null,
+    counterparty: string | null = null,
+  ): import("./endute-transactions").StoredEnduteTransaction => ({
+    id: randomUUID(),
+    accountId,
+    accountName: "Monzo",
+    institution: "Monzo",
+    booking_date: "2026-12-10",
+    value_date: null,
+    amount,
+    currency: "GBP",
+    description,
+    counterparty,
+    enrichment: {
+      merchant_name: merchant,
+      category: null,
+      brand_domain: null,
+      confidence: null,
+      source: null,
+    },
+    sandbox: false,
+    importedAt: "2026-12-10T12:00:00Z",
+  });
+  let imports = 0;
+  const bring = async (...rows: import("./endute-transactions").StoredEnduteTransaction[]) => {
+    const token = `import-${imports++}`;
+    const lease = (await store.transactions.acquire(owner, token, Date.now()))!;
+    await store.transactions.putPage(owner, rows, token);
+    await store.transactions.checkpoint(owner, { ...emptySync(), ...lease }, true);
+  };
+  // What the model answers for each description, and which answers it calls a guess.
+  const answers: Record<string, { categoryId: string | null; unsure?: boolean }> = {};
+  const sent: import("../integrations/gemini").ClassificationInput[][] = [];
+  const provider: import("../integrations/gemini").CategorisationProvider = {
+    submit: async (_name, _categories, rows) => {
+      sent.push(rows);
+      return `batches/job${sent.length}`;
+    },
+    get: async (name) => {
+      const rows = sent.at(-1)!;
+      return {
+        name,
+        done: true,
+        failed: false,
+        results: new Map(
+          rows.map(({ key, row }) => [key, answers[row.description]?.categoryId ?? null]),
+        ),
+        unsure: new Set(
+          rows.filter(({ row }) => answers[row.description]?.unsure).map(({ key }) => key),
+        ),
+      };
+    },
+    find: async () => null,
+  };
+  const service = new CategorisationService(store, provider, true);
+  await service.save(owner, {
+    categories: [
+      { ...groceries, budgetCategory: null },
+      { ...pubs, budgetCategory: null },
+    ],
+    expectedVersion: 0,
+    recategorise: false,
+  });
+  const find = async (description: string) =>
+    (await service.list(owner)).rows.find((row) => row.description === description)!;
+  // Each round is one run to send the batch and one to collect it.
+  const run = async () => {
+    await service.work(owner);
+    await service.work(owner);
+  };
+
+  await bring(
+    payment("Lighterman lunch", "-29.00", "The Lighterman"),
+    payment("Rahul dinner", "-41.95", null, "Rahul Basi"),
+  );
+  answers["Lighterman lunch"] = { categoryId: groceries.id };
+  answers["Rahul dinner"] = { categoryId: null };
+  await run();
+  expect(sent).toHaveLength(1);
+  // Nothing is known about either merchant yet, and neither is large enough to flag.
+  expect(sent[0]!.every((input) => !input.history)).toBe(true);
+  expect(await find("Lighterman lunch")).toMatchObject({
+    customCategory: "Groceries",
+    categorisationStatus: "complete",
+    review: null,
+  });
+  for (const description of ["Lighterman lunch", "Rahul dinner"]) {
+    const row = await find(description);
+    await service.manual(owner, {
+      accountId,
+      transactionId: row.id,
+      categoryId: pubs.id,
+      expectedVersion: row.classification!.version,
+    });
+  }
+
+  // The shop follows the choice made by hand without asking. A person is asked about again,
+  // with the choice alongside, and an answer that goes against it is flagged.
+  await bring(
+    payment("Lighterman drinks", "-32.50", "The Lighterman"),
+    payment("Rahul tickets", "-60.00", null, "Rahul Basi"),
+    payment("World Duty Free", "-180.39", "World Duty Free"),
+    payment("Medusa", "-8.14", "Medusa"),
+    payment("Lighterman refund", "29.00", "The Lighterman"),
+  );
+  answers["Rahul tickets"] = { categoryId: groceries.id };
+  answers["World Duty Free"] = { categoryId: groceries.id };
+  answers["Medusa"] = { categoryId: pubs.id, unsure: true };
+  answers["Lighterman refund"] = { categoryId: pubs.id };
+  await run();
+  expect(sent).toHaveLength(2);
+  const asked = new Map(sent[1]!.map((input) => [input.row.description, input.history]));
+  expect([...asked.keys()].sort()).toEqual([
+    "Lighterman refund",
+    "Medusa",
+    "Rahul tickets",
+    "World Duty Free",
+  ]);
+  expect(asked.get("Rahul tickets")).toEqual({
+    same: [{ categoryId: pubs.id, count: 1, byUser: true }],
+    payments: [],
+  });
+  expect(asked.get("Lighterman refund")).toEqual({
+    same: [],
+    payments: [{ categoryId: pubs.id, count: 1, byUser: true }],
+  });
+  expect(asked.get("Medusa")).toBeUndefined();
+  const drinks = await find("Lighterman drinks");
+  expect(drinks).toMatchObject({
+    customCategory: "Pubs",
+    categorisationStatus: "complete",
+    review: null,
+  });
+  expect(
+    (await store.categorisation.classifications(owner, [`${accountId}#${drinks.id}`])).get(
+      `${accountId}#${drinks.id}`,
+    ),
+  ).toMatchObject({ source: "memory", model: null });
+  expect(await find("Rahul tickets")).toMatchObject({
+    customCategory: "Groceries",
+    review: "differs",
+  });
+  expect(await find("World Duty Free")).toMatchObject({ review: "new" });
+  expect(await find("Medusa")).toMatchObject({ customCategory: "Pubs", review: "unsure" });
+  expect(await find("Lighterman refund")).toMatchObject({ customCategory: "Pubs", review: null });
+  const ledger = await service.ledger(owner, { from: "2026-12-01", to: "2026-12-31" });
+  expect(
+    Object.fromEntries(ledger.entries.map((entry) => [entry.description, entry.review ?? null])),
+  ).toMatchObject({ "Rahul tickets": "differs", Medusa: "unsure", "Lighterman drinks": null });
+
+  // Keeping a flagged category by hand settles it.
+  const medusa = await find("Medusa");
+  await service.manual(owner, {
+    accountId,
+    transactionId: medusa.id,
+    categoryId: pubs.id,
+    expectedVersion: medusa.classification!.version,
+  });
+  expect(await find("Medusa")).toMatchObject({ categorisationStatus: "manual", review: null });
+
+  // A recategorise keeps the three manual choices, answers the shops the user has settled from
+  // memory and would send the rest.
+  expect(await service.estimate(owner)).toMatchObject({
+    model: "gemini-3.8-flash",
+    configured: true,
+    kept: 3,
+    remembered: 1,
+    transactions: 3,
+    more: false,
+    cost: { low: expect.any(Number), high: expect.any(Number) },
+  });
 });
 
 it("rejects classification for a changed transaction and enforces a global batch limit", async () => {

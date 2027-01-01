@@ -41,7 +41,7 @@ const configSchema = z.object({
   CREDENTIAL_KEY_ARN: z.string().min(1),
   GOOGLE_SECRET_ARN: z.string().min(1),
   GEMINI_SECRET_ARN: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-3.1-flash-lite"),
+  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   GEMINI_INSIGHTS_MODEL: z.string().default("gemini-3.8-flash"),
   // The private worker, which has the minutes a generation needs.
   WORKER_FUNCTION_NAME: z.string().optional(),

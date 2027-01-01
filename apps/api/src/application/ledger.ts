@@ -9,6 +9,7 @@ type LedgerSource = StoredEnduteTransaction & {
   countsAs?: CategoryRole;
   classification: { categoryId: string | null; version: number } | null;
   categorisationStatus: string;
+  review?: "unsure" | "differs" | "new" | null;
 };
 export interface LedgerEntry {
   key: string;
@@ -26,6 +27,8 @@ export interface LedgerEntry {
   merchant: string;
   description: string;
   account: string;
+  // Why an automatic category is worth a second look, when it is.
+  review?: "unsure" | "differs" | "new";
 }
 // Amounts are signed hundredths of a currency unit, including currencies with other display precision.
 export function ledgerEntries(rows: readonly LedgerSource[]): LedgerEntry[] {
@@ -48,6 +51,7 @@ export function ledgerEntries(rows: readonly LedgerSource[]): LedgerEntry[] {
         merchant: merchantName(row),
         description: row.description,
         account: row.accountName,
+        ...(row.review ? { review: row.review } : {}),
       }))
   );
 }

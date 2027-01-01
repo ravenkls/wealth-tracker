@@ -1,17 +1,21 @@
 import { transactionSources } from "./endute-transactions";
 import { ledgerEntries } from "./ledger";
+import { MerchantMemory, type MerchantHistory } from "./merchant-memory";
 import { merchantName, ruleId, ruleInput, ruleMatcher, type TransactionRule } from "./rules";
 import type { TransactionRange } from "../storage/endute-transactions";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { categoryRole, categoryRoles } from "@wealth/domain";
 import {
+  batchCost,
+  defaultModel,
   GeminiError,
   type CategorisationProvider,
+  type ClassificationInput,
   type PurchaseCategory,
 } from "../integrations/gemini";
 import type { WealthStore } from "../storage/records";
-import type { ClassificationBatch } from "../storage/categorisation";
+import type { BatchItem, ClassificationBatch, ReviewReason } from "../storage/categorisation";
 import { InputError } from "./snapshot-service";
 import type { StoredEnduteTransaction } from "../storage/endute-transactions";
 
@@ -42,12 +46,17 @@ export const categoriesInput = z
   });
 // The ledger's entries are small, so one response carries several stored pages of 500.
 const ledgerPages = 4;
+// How far back a merchant's history is read: the most recent stored pages of 500.
+const memoryPages = 6;
+// A cost estimate reads the whole history, up to this many pages.
+const estimatePages = 12;
+type Reference = Awaited<ReturnType<CategorisationService["reference"]>>;
 export class CategorisationService {
   constructor(
     private readonly store: WealthStore,
     private readonly provider: CategorisationProvider,
     private readonly configured: boolean,
-    private readonly model = "gemini-3.1-flash-lite",
+    private readonly model = defaultModel,
   ) {}
   private async connected(owner: string) {
     const sources = await transactionSources(this.store, owner);
@@ -144,7 +153,7 @@ export class CategorisationService {
   private async categorised(
     owner: string,
     rows: StoredEnduteTransaction[],
-    { config, match }: Awaited<ReturnType<CategorisationService["reference"]>>,
+    { config, match }: Reference,
   ) {
     const ids = rows.map((row) => `${row.accountId}#${row.id}`);
     const [classifications, identities] = await Promise.all([
@@ -162,6 +171,17 @@ export class CategorisationService {
           : null;
       const ruled = config.categories.find((c) => c.id === ruledId);
       const category = ruled ?? config.categories.find((c) => c.id === result?.categoryId);
+      const categorisationStatus = ruled
+        ? "rule"
+        : result?.failed
+          ? "failed"
+          : !result
+            ? "pending"
+            : result.source === "manual"
+              ? "manual"
+              : result.generation !== config.generation || result.digest !== identity?.digest
+                ? "pending"
+                : "complete";
       return {
         ...row,
         merchant: merchantName(row),
@@ -174,17 +194,9 @@ export class CategorisationService {
             ? { categoryId: ruled.id, version: 0 }
             : null,
         rule: rule ? ruleId(rule) : null,
-        categorisationStatus: ruled
-          ? "rule"
-          : result?.failed
-            ? "failed"
-            : !result
-              ? "pending"
-              : result.source === "manual"
-                ? "manual"
-                : result.generation !== config.generation || result.digest !== identity?.digest
-                  ? "pending"
-                  : "complete",
+        categorisationStatus,
+        // Only an automatic category that still stands is worth a second look.
+        review: (categorisationStatus === "complete" && category && result?.review) || null,
       };
     });
   }
@@ -251,6 +263,69 @@ export class CategorisationService {
       await Promise.allSettled([reference, ...pages]);
     }
   }
+  /** What the most recent transactions say about where each merchant's belong. */
+  private async memory(owner: string, reference: Reference, until: number) {
+    const memory = new MerchantMemory();
+    let cursor: string | undefined;
+    for (let read = 0; read < memoryPages && Date.now() < until; read++) {
+      const page = await this.store.transactions.list(owner, cursor, 500);
+      for (const row of await this.categorised(owner, page.rows, reference)) {
+        if (row.excluded || row.sandbox) continue;
+        memory.see(row);
+        const categoryId = row.classification?.categoryId;
+        if (!categoryId) continue;
+        // Pending and failed rows carry an answer that no longer stands.
+        if (row.categorisationStatus === "manual" || row.categorisationStatus === "rule")
+          memory.add(row, categoryId, true);
+        else if (row.categorisationStatus === "complete") memory.add(row, categoryId, false);
+      }
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return memory;
+  }
+  /**
+   * What recategorising everything would send to Gemini and roughly cost. Choices made by hand
+   * are kept, and a merchant the user has already settled is answered from memory for nothing.
+   */
+  async estimate(owner: string) {
+    await this.requireConnection(owner);
+    const reference = await this.reference(owner);
+    const until = Date.now() + 15000;
+    const memory = new MerchantMemory();
+    const automatic: StoredEnduteTransaction[] = [];
+    let kept = 0;
+    let cursor: string | null = null;
+    for (let read = 0; read < estimatePages && Date.now() < until; read++) {
+      const page = await this.store.transactions.list(owner, cursor ?? undefined, 500);
+      for (const row of await this.categorised(owner, page.rows, reference)) {
+        const byUser = row.categorisationStatus === "manual" || row.categorisationStatus === "rule";
+        // Every automatic answer is discarded by a recategorise, so only these are evidence.
+        if (byUser && row.classification?.categoryId && !row.excluded && !row.sandbox)
+          memory.add(row, row.classification.categoryId, true);
+        if (row.categorisationStatus === "manual") kept++;
+        else automatic.push(row);
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    const asked: ClassificationInput[] = [];
+    for (const row of automatic) {
+      if (memory.settled(row)) continue;
+      const history = memory.history(row);
+      asked.push({ key: `tx_${asked.length}`, row, ...(history ? { history } : {}) });
+    }
+    return {
+      model: this.model,
+      configured: this.configured,
+      transactions: asked.length,
+      remembered: automatic.length - asked.length,
+      kept,
+      // The history goes back further than was read, so these are the least it could be.
+      more: !!cursor,
+      cost: batchCost(this.model, reference.config.categories, asked),
+    };
+  }
   async work(owner: string) {
     if (((await this.store.categorisation.workState(owner))?.retryAfter ?? 0) > Date.now()) return;
     const token = randomUUID();
@@ -309,9 +384,21 @@ export class CategorisationService {
               !result.failed &&
               categoryId !== undefined &&
               (categoryId === null || config.categories.some((c) => c.id === categoryId))
-            )
-              await this.store.categorisation.apply(owner, batch, item, categoryId);
-            else if (item.attempts >= 2)
+            ) {
+              const review: ReviewReason | undefined =
+                item.usual &&
+                item.usual !== categoryId &&
+                config.categories.some((c) => c.id === item.usual)
+                  ? "differs"
+                  : result.unsure?.has(`tx_${index}`)
+                    ? "unsure"
+                    : item.fresh
+                      ? "new"
+                      : undefined;
+              await this.store.categorisation.apply(owner, batch, item, categoryId, false, {
+                ...(review ? { review } : {}),
+              });
+            } else if (item.attempts >= 2)
               await this.store.categorisation.apply(owner, batch, item, null, true);
             else await this.store.categorisation.retry(owner, item);
           }
@@ -387,6 +474,41 @@ export class CategorisationService {
         items.push(item);
       }
       if (!items.length) return;
+      // The user's own consistent choices for a merchant are reused; the rest go to Gemini with
+      // what the merchant's history says.
+      const memory = await this.memory(
+        owner,
+        { ...(await this.reference(owner)), config },
+        deadline - 50000,
+      );
+      const asked: BatchItem[] = [];
+      const hints = new Map<string, MerchantHistory>();
+      for (const item of items) {
+        // Whatever is not reached stays pending for the next run.
+        if (Date.now() > deadline - 30000) break;
+        const row = rows.get(item.id)!;
+        const settled = memory.settled(row);
+        if (settled) {
+          await this.store.categorisation.apply(
+            owner,
+            { version: config.version, generation: config.generation, model: null },
+            item,
+            settled,
+            false,
+            { memory: true },
+          );
+          continue;
+        }
+        const usual = memory.usual(row);
+        const history = memory.history(row);
+        if (history) hints.set(item.id, history);
+        asked.push({
+          ...item,
+          ...(usual ? { usual } : {}),
+          ...(memory.fresh(row) ? { fresh: true } : {}),
+        });
+      }
+      if (!asked.length) return;
       const id = randomUUID();
       const batch: ClassificationBatch = {
         id,
@@ -397,10 +519,10 @@ export class CategorisationService {
         generation: config.generation,
         model: this.model,
         createdAt: new Date().toISOString(),
-        items,
+        items: asked,
       };
       if (!(await this.store.categorisation.reserve(owner, batch))) return;
-      await this.submit(owner, batch, config.categories, rows);
+      await this.submit(owner, batch, config.categories, rows, hints);
     } catch (error) {
       if (error instanceof GeminiError && error.uncertain) retryDelay = 0;
       errorMessage =
@@ -416,6 +538,8 @@ export class CategorisationService {
     batch: ClassificationBatch,
     categories: PurchaseCategory[],
     suppliedRows?: Map<string, StoredEnduteTransaction>,
+    // Absent when a batch prepared by an earlier run is sent: it goes without its history.
+    hints?: ReadonlyMap<string, MerchantHistory>,
   ) {
     const current = await this.store.categorisation.config(owner);
     if (current.version !== batch.version || current.generation !== batch.generation) {
@@ -437,7 +561,10 @@ export class CategorisationService {
       batch.providerName = await this.provider.submit(
         batch.displayName,
         categories,
-        batch.items.map((item, index) => ({ key: `tx_${index}`, row: rows.get(item.id)! })),
+        batch.items.map((item, index) => {
+          const history = hints?.get(item.id);
+          return { key: `tx_${index}`, row: rows.get(item.id)!, ...(history ? { history } : {}) };
+        }),
       );
       batch.phase = "submitted";
       await this.store.categorisation.saveBatch(owner, batch);

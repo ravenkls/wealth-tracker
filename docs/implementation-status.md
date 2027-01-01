@@ -216,3 +216,15 @@ changing as it has, over 6, 12 or 24 months.
 - It follows the pension switch, so the trend is for the same total the chart shows.
 
 Verified with `pnpm check` and in a browser against a seeded local app with 18 monthly snapshots.
+
+## Categorisation that learns from corrections
+
+Gemini was categorising each transaction knowing only the category names, so a correction taught it nothing, one merchant got different answers on different days, and refunds were filed as income. Three things change that:
+
+- **Merchant memory.** The worker reads how each merchant's earlier transactions were categorised. Where the user's own choices for a merchant all agree, the next transaction takes that category without being sent to Gemini. Otherwise the history goes to Gemini with the transaction. It is evidence rather than a rule: one correction against a settled automatic history stays an exception until it is repeated, a person has to be paid for the same thing twice, and money in and money out are remembered apart. Rules still decide first.
+- **A clearer prompt on a better model.** The prompt says to follow the user's choices, to keep a merchant in one category unless the descriptions differ in kind, and that money back from a merchant the user pays is a refund for that merchant's category. Categorisation moves from `gemini-3.1-flash-lite` to `gemini-3.8-flash`.
+- **A review list.** An automatic category is flagged when it differs from where the merchant usually goes, when Gemini calls it a guess, or when it is a first payment of £50 or more to a merchant. This month's flagged payments appear under "To sort" on Budget with one tap to keep the category or change it; either way it becomes the user's own choice and is remembered.
+
+"Recategorise all" now shows what it would send and roughly cost before it runs, from `categories.estimate`. Google Search grounding was considered and left out: it could not be tested here against the Batch API with a JSON schema, and it would not have fixed the errors found.
+
+Verified with `pnpm check` and the DynamoDB integration suite against DynamoDB Local, which covers the worker end to end with a scripted model. The new "To sort" section and the cost panel were checked in a browser at phone and desktop widths. The request to Gemini itself was not run against Google from the build environment, which has no API key: watch the Categories panel for "Needs attention" after the first batch.

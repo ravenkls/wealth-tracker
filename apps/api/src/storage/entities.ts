@@ -251,13 +251,14 @@ export function analysisEntities({ client, table }: Config) {
           owner: required,
           id: required,
           categoryId: nullable,
-          source: { type: ["manual", "gemini"] as const, required: true },
+          source: { type: ["manual", "gemini", "memory"] as const, required: true },
           version: { type: "number", required: true },
           generation: required,
           digest: required,
           model: nullable,
           updatedAt: required,
           failed: { type: "boolean" },
+          review: { type: ["unsure", "differs", "new"] as const },
         },
         indexes: ownerKeys(["id"]),
       },
@@ -284,6 +285,8 @@ export function analysisEntities({ client, table }: Config) {
                 digest: string;
                 attempts: number;
                 generation?: string;
+                usual?: string;
+                fresh?: boolean;
               }[]
             >("any"),
             required: true,

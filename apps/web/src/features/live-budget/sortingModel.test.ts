@@ -135,10 +135,50 @@ it("gathers this month's uncategorised spending with where each merchant usually
   );
 });
 
+it("lists the automatic categories worth a check, with where else the merchant has gone", () => {
+  const sorted = entries.filter((item) => item.categoryId);
+  const checked = [
+    ...sorted,
+    // The user's own choice outranks how often the other category was used.
+    entry("2026-11-02", "fun", -900, "Medusa", { status: "manual" }),
+    entry("2026-11-03", "cafes", -700, "Medusa"),
+    entry("2026-11-04", "cafes", -650, "Medusa"),
+    entry("2026-12-08", "cafes", -814, "Medusa", { review: "differs" }),
+    entry("2026-12-09", "pets", -18039, "World Duty Free", { review: "new" }),
+    entry("2026-12-10", "groceries", -450, "Unknown merchant", {
+      description: "CARD 9",
+      review: "unsure",
+    }),
+    // Settled by hand, next month, or money in: none of these is asked about.
+    entry("2026-12-11", "fun", -500, "Medusa", { status: "manual", review: "unsure" }),
+    entry("2026-12-25", "fun", -500, "Medusa", { review: "unsure" }),
+    entry("2026-12-12", "fun", 500, "Medusa", { review: "unsure" }),
+  ];
+  const view = sortView(checked, { ...all, unbudgeted: [] }, categories, "2026-12-17");
+  expect(view.checks.map((item) => [item.what, item.amount, item.note])).toEqual([
+    ["CARD 9", "£4.50", "10 Dec · put in Food as a best guess"],
+    ["World Duty Free", "£180.39", "9 Dec · put in Pets · first payment here"],
+    ["Medusa", "£8.14", "8 Dec · put in Food, usually Fun"],
+  ]);
+  expect(view.checks[2]!.current).toMatchObject({ categoryId: "cafes", name: "Food" });
+  expect(view.checks[2]!.suggestion).toMatchObject({ categoryId: "fun", name: "Fun" });
+  expect(view.checks[0]!.suggestion).toBeNull();
+  expect(view.payments).toEqual([]);
+  expect(view.count).toBe(3);
+  expect(view.line).toBe("3 payments to check");
+  expect(view.caption).toBe(
+    "Every payment this month has a category. 3 automatic choices could do with a look.",
+  );
+  // Alongside something uncounted, the total is still given.
+  expect(sortView([...checked, ...entries], all, categories, "2026-12-17").line).toBe(
+    "3 payments with no category · 1 category with no envelope · 3 payments to check · £54.50 not counted yet",
+  );
+});
+
 it("has nothing to sort once every payment has a place", () => {
   const sorted = entries.filter((item) => item.categoryId);
   const view = sortView(sorted, { ...all, unbudgeted: [] }, categories, "2026-12-17");
-  expect(view).toMatchObject({ count: 0, payments: [], unbudgeted: [] });
+  expect(view).toMatchObject({ count: 0, payments: [], checks: [], unbudgeted: [] });
 });
 
 it("averages a category over the finished months the transactions reach", () => {

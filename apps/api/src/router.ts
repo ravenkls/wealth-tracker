@@ -85,6 +85,7 @@ export interface ApiDependencies {
     | "status"
     | "save"
     | "recategorise"
+    | "estimate"
     | "manual"
     | "list"
     | "ledger"
@@ -421,13 +422,14 @@ export function createRouter(d: ApiDependencies) {
                       merchant: merchantName(row),
                       rule: null,
                       categorisationStatus: "pending",
+                      review: null,
                     })),
                   })),
           ),
         ),
       list: protectedProcedure
         .meta({
-          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, countsAs (spending, saving or ignored, taken from its category: only spending counts towards spending and budget figures), whether it is excluded from analysis, and classificationVersion for categories_assign. Pass nextCursor back as cursor to continue. Needs a Monzo or Endute bank connection.",
+          mcp: "Imported bank transactions between two dates (up to a year apart), newest first, 200 per page. amount is signed pence (negative is money out). Each row has its category, countsAs (spending, saving or ignored, taken from its category: only spending counts towards spending and budget figures), whether it is excluded from analysis, and classificationVersion for categories_assign. categorisationStatus says who chose the category: manual (the user, on this transaction), rule, complete (automatic), pending or failed. review is set when an automatic category is worth checking with the user: unsure (the model called it a guess), differs (not where this merchant's transactions usually go) or new (a first, large payment to a merchant); assigning a category by hand, even the same one, settles it. Pass nextCursor back as cursor to continue. Needs a Monzo or Endute bank connection.",
         })
         .input(transactionListInput)
         .query(({ ctx, input }) =>
@@ -452,6 +454,7 @@ export function createRouter(d: ApiDependencies) {
                 category: row.customCategory,
                 countsAs: row.countsAs,
                 categorisationStatus: row.categorisationStatus,
+                ...(row.review ? { review: row.review } : {}),
                 classificationVersion: row.classification?.version ?? 0,
                 excluded: row.excluded,
                 ...(row.sandbox ? { sandbox: true } : {}),
@@ -503,15 +506,20 @@ export function createRouter(d: ApiDependencies) {
         .mutation(({ ctx, input }) => run(() => categorisation().save(ctx.user.userId, input))),
       recategorise: protectedProcedure
         .meta({
-          mcp: "Re-run automatic categorisation of every transaction against the current categories. Takes a while and uses the AI quota, so only do this when the user asks. expectedVersion is the version from categories_status.",
+          mcp: "Re-run automatic categorisation of every transaction against the current categories. Takes a while and costs money, so only do this when the user asks, and tell them what categories_estimate says first. expectedVersion is the version from categories_status.",
         })
         .input(z.object({ expectedVersion }))
         .mutation(({ ctx, input }) =>
           run(() => categorisation().recategorise(ctx.user.userId, input.expectedVersion)),
         ),
+      estimate: protectedProcedure
+        .meta({
+          mcp: "What re-running automatic categorisation over every transaction would involve: how many transactions would be sent to the model, how many are answered for nothing from the user's own earlier choices for the same merchant (remembered), how many manual choices are kept, and the rough cost range in US dollars (null when the model's price is unknown). more true means the history goes back further than was counted.",
+        })
+        .query(({ ctx }) => run(() => categorisation().estimate(ctx.user.userId))),
       assign: protectedProcedure
         .meta({
-          mcp: "Assign a category to one transaction by hand, or pass categoryId null to clear the manual choice. A manual choice overrides rules and automatic categorisation. expectedVersion is the transaction's classificationVersion from analysis_list.",
+          mcp: "Assign a category to one transaction by hand, or pass categoryId null to clear the manual choice. A manual choice overrides rules and automatic categorisation, and the user's consistent choices for a merchant are reused for its later transactions. expectedVersion is the transaction's classificationVersion from analysis_list.",
         })
         .input(
           z.object({

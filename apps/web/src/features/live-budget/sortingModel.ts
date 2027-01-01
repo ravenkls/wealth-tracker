@@ -104,9 +104,13 @@ export const knownMerchant = (entry: Pick<LedgerEntry, "merchant">) =>
 const isSpend = (entry: LedgerEntry) =>
   entry.currency === "GBP" && entry.amount < 0 && entryRole(entry) === "spending";
 
+// A choice the user made themselves, on the payment or by a rule for its merchant.
+const byHand = (entry: LedgerEntry) => entry.status === "manual" || entry.status === "rule";
+
 /**
  * What this month's budget is not counting yet: payments with no category, each with the place
- * the same merchant's payments usually go, and categories with spending but no envelope.
+ * the same merchant's payments usually go, and categories with spending but no envelope. With
+ * them, the payments whose automatic category is worth a second look.
  */
 export function sortView(
   entries: readonly LedgerEntry[],
@@ -160,6 +164,60 @@ export function sortView(
       }`,
     };
   });
+  const place = (categoryId: string) => {
+    const row = envelope.get(categoryId) ?? null;
+    return { categoryId, name: row?.name ?? named.get(categoryId)!.name, row };
+  };
+  // Where else the merchant's payments have gone, the user's own choices first.
+  const elsewhere = (entry: LedgerEntry) => {
+    if (!knownMerchant(entry)) return null;
+    const key = merchantKey(entry.merchant);
+    const counts = new Map<string, number>();
+    for (const other of entries) {
+      if (other.key === entry.key || !isSpend(other) || merchantKey(other.merchant) !== key)
+        continue;
+      if (!other.categoryId || other.categoryId === entry.categoryId) continue;
+      if (!named.has(other.categoryId)) continue;
+      counts.set(
+        other.categoryId,
+        (counts.get(other.categoryId) ?? 0) + (byHand(other) ? 1000 : 1),
+      );
+    }
+    const top = [...counts].sort((a, b) => b[1] - a[1])[0];
+    return top ? place(top[0]) : null;
+  };
+  const checks = entries
+    .filter(
+      (entry) =>
+        isSpend(entry) &&
+        !!entry.review &&
+        entry.status === "complete" &&
+        !!entry.categoryId &&
+        named.has(entry.categoryId) &&
+        entry.date.startsWith(all.month) &&
+        entry.date <= today,
+    )
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .map((entry) => {
+      const current = place(entry.categoryId!);
+      const suggestion = elsewhere(entry);
+      return {
+        entry,
+        what: (knownMerchant(entry) ? entry.merchant : entry.description) || "Payment",
+        amount: exact(entry.amount),
+        current,
+        suggestion,
+        note: `${dated(entry.date)} · put in ${current.name}${
+          entry.review === "differs"
+            ? suggestion
+              ? `, usually ${suggestion.name}`
+              : ", not where it usually goes"
+            : entry.review === "new"
+              ? " · first payment here"
+              : " as a best guess"
+        }`,
+      };
+    });
   const unbudgeted = all.unbudgeted
     .filter((category) => category.spent > 0)
     .map((category) => ({
@@ -169,21 +227,27 @@ export function sortView(
     }));
   const looseTotal = loose.reduce((sum, entry) => sum - entry.amount, 0);
   const total = looseTotal + all.unbudgeted.reduce((sum, row) => sum + Math.max(0, row.spent), 0);
-  const count = payments.length + unbudgeted.length;
+  const count = payments.length + unbudgeted.length + checks.length;
   const parts = [
     payments.length ? `${plural(payments.length, "payment")} with no category` : null,
     unbudgeted.length
       ? `${plural(unbudgeted.length, "category").replace("categorys", "categories")} with no envelope`
       : null,
+    checks.length ? `${plural(checks.length, "payment")} to check` : null,
+    // Payments to check are already counted, so on their own there is no total to give.
+    total > 0 || !checks.length ? `${exact(total)} not counted yet` : null,
   ].filter(Boolean);
   return {
     count,
     payments,
+    checks,
     unbudgeted,
-    line: `${parts.join(" · ")} · ${exact(total)} not counted yet`,
+    line: parts.join(" · "),
     caption: payments.length
       ? `${exact(looseTotal)} across ${plural(payments.length, "payment")} has no category, so no envelope is counting it.`
-      : "Every payment this month has a category.",
+      : checks.length
+        ? `Every payment this month has a category. ${plural(checks.length, "automatic choice")} could do with a look.`
+        : "Every payment this month has a category.",
   };
 }
 export type SortView = ReturnType<typeof sortView>;

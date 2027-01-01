@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Box, Button, ButtonBase, Typography } from "@mui/material";
 import type { CategoryBudgets } from "@wealth/domain";
 import { Icon } from "../../components/Icon";
@@ -68,7 +68,54 @@ export function ToSortCard({
   );
 }
 
-// Everything the budget is not counting yet, each with the quickest way to give it a place.
+// One payment with the quickest answers as pills, and everywhere else it could go behind the last.
+function PaymentRow({
+  what,
+  amount,
+  note,
+  open,
+  onToggle,
+  other,
+  mover,
+  children,
+}: {
+  readonly what: string;
+  readonly amount: string;
+  readonly note: string;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly other: string;
+  readonly mover: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Box sx={{ py: 1.75, borderTop: 1, borderColor: "divider" }}>
+      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5 }}>
+        <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 550 }}>
+          {what}
+        </Typography>
+        <Typography sx={{ fontSize: 15, whiteSpace: "nowrap" }}>{amount}</Typography>
+      </Box>
+      <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+        {note}
+      </Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.25 }}>
+        {children}
+        <ButtonBase
+          aria-expanded={open}
+          onClick={onToggle}
+          sx={{ ...pill, color: "text.secondary" }}
+        >
+          {other}
+        </ButtonBase>
+      </Box>
+      {open && <Box sx={{ mt: 1.5, mb: -1.75 }}>{mover}</Box>}
+    </Box>
+  );
+}
+
+// Everything the budget is not counting yet, each with the quickest way to give it a place, and
+// the automatic choices worth a second look.
 export function ToSort({
   view,
   all,
@@ -99,47 +146,82 @@ export function ToSort({
       {view.payments.length > 0 && (
         <Box>
           {view.payments.map(({ entry, what, amount, note, suggestion }) => (
-            <Box key={entry.key} sx={{ py: 1.75, borderTop: 1, borderColor: "divider" }}>
-              <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5 }}>
-                <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 550 }}>
-                  {what}
-                </Typography>
-                <Typography sx={{ fontSize: 15, whiteSpace: "nowrap" }}>{amount}</Typography>
-              </Box>
-              <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
-                {note}
-              </Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.25 }}>
-                {suggestion && (
-                  <ButtonBase
-                    disabled={payments.busy}
-                    onClick={() => payments.move(entry, suggestion, false)}
-                    sx={suggestedPill}
-                  >
-                    {suggestion.row && <Dot row={suggestion.row} size={9} />}
-                    {suggestion.name}
-                  </ButtonBase>
-                )}
+            <PaymentRow
+              key={entry.key}
+              what={what}
+              amount={amount}
+              note={note}
+              open={open === entry.key}
+              onToggle={() => setOpen(open === entry.key ? null : entry.key)}
+              other={suggestion ? "Somewhere else" : "Choose where it goes"}
+              mover={
+                <PaymentMover
+                  entry={entry}
+                  all={all}
+                  from={null}
+                  categories={categories}
+                  payments={payments}
+                />
+              }
+            >
+              {suggestion && (
                 <ButtonBase
-                  aria-expanded={open === entry.key}
-                  onClick={() => setOpen(open === entry.key ? null : entry.key)}
-                  sx={{ ...pill, color: "text.secondary" }}
+                  disabled={payments.busy}
+                  onClick={() => payments.move(entry, suggestion, false)}
+                  sx={suggestedPill}
                 >
-                  {suggestion ? "Somewhere else" : "Choose where it goes"}
+                  {suggestion.row && <Dot row={suggestion.row} size={9} />}
+                  {suggestion.name}
                 </ButtonBase>
-              </Box>
-              {open === entry.key && (
-                <Box sx={{ mt: 1.5, mb: -1.75 }}>
-                  <PaymentMover
-                    entry={entry}
-                    all={all}
-                    from={null}
-                    categories={categories}
-                    payments={payments}
-                  />
-                </Box>
               )}
-            </Box>
+            </PaymentRow>
+          ))}
+        </Box>
+      )}
+      {view.checks.length > 0 && (
+        <Box>
+          <Typography color="text.secondary" sx={{ mb: 1.25, fontSize: 12.5, textWrap: "pretty" }}>
+            Categorised automatically, and worth a check. What you choose here is remembered for the
+            merchant.
+          </Typography>
+          {view.checks.map(({ entry, what, amount, note, current, suggestion }) => (
+            <PaymentRow
+              key={entry.key}
+              what={what}
+              amount={amount}
+              note={note}
+              open={open === entry.key}
+              onToggle={() => setOpen(open === entry.key ? null : entry.key)}
+              other="Somewhere else"
+              mover={
+                <PaymentMover
+                  entry={entry}
+                  all={all}
+                  from={current.row}
+                  categories={categories}
+                  payments={payments}
+                />
+              }
+            >
+              <ButtonBase
+                disabled={payments.busy}
+                onClick={() => payments.move(entry, current, false)}
+                sx={suggestedPill}
+              >
+                <Icon name="check" size={14} />
+                Keep in {current.name}
+              </ButtonBase>
+              {suggestion && (
+                <ButtonBase
+                  disabled={payments.busy}
+                  onClick={() => payments.move(entry, suggestion, false)}
+                  sx={pill}
+                >
+                  {suggestion.row && <Dot row={suggestion.row} size={9} />}
+                  {suggestion.name}
+                </ButtonBase>
+              )}
+            </PaymentRow>
           ))}
         </Box>
       )}

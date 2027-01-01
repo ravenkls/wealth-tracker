@@ -166,6 +166,7 @@ it("exposes exactly the tagged procedures, queries to every token and mutations 
     "analysis_status",
     "analysis_list",
     "categories_status",
+    "categories_estimate",
     "rules_list",
     "insights_get",
   ]);

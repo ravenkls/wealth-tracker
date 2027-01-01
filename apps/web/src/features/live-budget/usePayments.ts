@@ -17,6 +17,8 @@ export interface Payments {
   readonly move: (entry: LedgerEntry, to: MoveTo, always: boolean) => void;
   // The last move, in words, while it can still be taken back.
   readonly done: string | null;
+  // Confirming a payment's category changes nothing there is to take back.
+  readonly canUndo: boolean;
   readonly error: string | null;
   readonly undo: () => void;
   readonly dismiss: () => void;
@@ -36,7 +38,7 @@ const same = (a: string, b: string) =>
  */
 export function usePayments(categories: readonly Category[]): Payments {
   const client = useQueryClient();
-  const [done, setDone] = useState<{ text: string; undo: () => Promise<unknown> } | null>(null);
+  const [done, setDone] = useState<{ text: string; undo?: () => Promise<unknown> } | null>(null);
   const reload = (...keys: string[]) =>
     void Promise.all(
       ["transaction-ledger", "endute-transactions", ...keys].map((key) =>
@@ -66,7 +68,8 @@ export function usePayments(categories: readonly Category[]): Payments {
               merchantKey(other.merchant) === merchant &&
               (to === "out" || other.status !== "manual"))
         : entry.key,
-      (other) =>
+      // A choice made by hand or by rule has been looked at, so it is no longer up for review.
+      ({ review: _review, ...other }) =>
         to === "out"
           ? null
           : {
@@ -81,7 +84,11 @@ export function usePayments(categories: readonly Category[]): Payments {
     );
   };
   const change = useMutation({
-    mutationFn: async ({ entry, to, always }: Change) => {
+    mutationFn: async ({
+      entry,
+      to,
+      always,
+    }: Change): Promise<{ text: string; undo?: () => Promise<unknown> }> => {
       const amount = formatGbp(pence(Math.abs(entry.amount)));
       if (always) {
         const rule = { merchant: entry.merchant, description: null, direction: "out" as const };
@@ -120,6 +127,9 @@ export function usePayments(categories: readonly Category[]): Payments {
         };
       }
       await assign(entry, to.categoryId, entry.version);
+      // Keeping an automatic category makes it the user's own choice for this merchant.
+      if (to.categoryId === entry.categoryId)
+        return { text: `Kept ${entry.merchant} ${amount} in ${to.name}.` };
       return {
         text: `Moved ${entry.merchant} ${amount} to ${to.name}.`,
         undo: () => assign(entry, entry.categoryId, entry.version + 1),
@@ -147,8 +157,9 @@ export function usePayments(categories: readonly Category[]): Payments {
       change.mutate({ entry, to, always });
     },
     done: done?.text ?? null,
+    canUndo: !!done?.undo,
     error: failure ? errorMessage(failure) : null,
-    undo: () => done && back.mutate(done.undo),
+    undo: () => done?.undo && back.mutate(done.undo),
     dismiss: () => {
       setDone(null);
       change.reset();
